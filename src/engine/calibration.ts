@@ -45,7 +45,7 @@ export function computeCalibrations(
   >();
 
   for (const log of logs) {
-    if (!Number.isFinite(log.hours) || log.hours < 0) continue;
+    if (!Number.isFinite(log.hours) || log.hours <= 0) continue;
     const task = taskById.get(log.taskId);
     if (!task || !Number.isFinite(task.effortHours) || task.effortHours <= 0) continue;
     const key = calibrationKey(task.courseId, task.type);

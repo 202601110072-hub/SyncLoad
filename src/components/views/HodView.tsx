@@ -1,9 +1,8 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
-  ArrowRight,
-  Check,
-  CheckCircle2,
+  BarChart3,
+  GanttChart,
   Grid2x2,
   Layers,
   OctagonAlert,
@@ -11,21 +10,34 @@ import {
   Search,
   SlidersHorizontal,
   Undo2,
-  X,
 } from 'lucide-react';
-import { formatShortDate } from '../../engine';
+import { OPTIMIZER_CONFIG, formatShortDate } from '../../engine';
 import { useRadarStore } from '../../store/useRadarStore';
 import { useAnimatedNumber } from '../../hooks/useAnimatedNumber';
 import { ErrorBoundary } from '../ErrorBoundary';
-import { EmptyRadarState } from '../ui/StatePrimitives';
-import { SemesterSkyline3D } from '../scene/SemesterSkyline3D';
-import { StudentConstellation3D } from '../scene/StudentConstellation3D';
+import { EmptyRadarState, SkylineViewportSkeleton } from '../ui/StatePrimitives';
 import { Heatmap2DView } from './Heatmap2DView';
+import { FlattenProposalPanel } from './FlattenProposalPanel';
+import { WorkloadDistributionChart } from './WorkloadDistributionChart';
+import { WorkloadTimelineView } from './WorkloadTimelineView';
+
+const SemesterSkyline3D = lazy(() =>
+  import('../scene/SemesterSkyline3D').then((m) => ({
+    default: m.SemesterSkyline3D,
+  })),
+);
+
+const StudentConstellation3D = lazy(() =>
+  import('../scene/StudentConstellation3D').then((m) => ({
+    default: m.StudentConstellation3D,
+  })),
+);
 
 export function HodView() {
   const {
     departmentName,
     termLabel,
+    courses,
     students,
     tasks,
     report,
@@ -33,6 +45,7 @@ export function HodView() {
     settings,
     flattenProposal,
     flattenPreviewMode,
+    proposalApplied,
     flattenAnimTrigger,
     lastAppliedUndoTasks,
     hodSceneTab,
@@ -45,6 +58,7 @@ export function HodView() {
     setSelectedWeekIndex,
     setSelectedStudentModalId,
     setSettingsOpen,
+    loadTaskIntoDraft,
     runFlattenPeaks,
     setFlattenPreviewMode,
     applyFlattenProposal,
@@ -55,6 +69,7 @@ export function HodView() {
 
   const [constellationWeek, setConstellationWeek] = useState<number | 'peak'>(11);
   const [clusterQuery, setClusterQuery] = useState('');
+  const [analyticsTab, setAnalyticsTab] = useState<'distribution' | 'timeline'>('distribution');
 
   const showingProposalAfter =
     Boolean(flattenProposal?.improved) && flattenPreviewMode === 'after';
@@ -67,6 +82,12 @@ export function HodView() {
       ? flattenProposal!.beforeReport
       : report;
 
+  const activeTasks = showingProposalAfter
+    ? flattenProposal!.afterTasks
+    : showingProposalBefore
+      ? flattenProposal!.beforeTasks
+      : tasks;
+
   const activeMetrics = showingProposalAfter
     ? flattenProposal!.afterMetrics
     : showingProposalBefore
@@ -78,9 +99,7 @@ export function HodView() {
     : null;
 
   const isProposalPendingApply =
-    Boolean(flattenProposal?.improved) &&
-    lastAppliedUndoTasks === null &&
-    flattenProposal!.afterTasks.some((t, i) => tasks[i]?.dueDate !== t.dueDate);
+    Boolean(flattenProposal?.improved) && !proposalApplied;
 
   const animPeak = useAnimatedNumber(activeMetrics.peakWeeklyLoad, 1600);
   const animStudentWeeks = useAnimatedNumber(activeMetrics.studentWeeksOverCap, 1600);
@@ -88,10 +107,25 @@ export function HodView() {
   const animExcess = useAnimatedNumber(activeMetrics.totalExcessHours, 1600);
   const animMoved = useAnimatedNumber(activeMetrics.tasksMoved, 1200);
 
-  const fixedExamCount = useMemo(
-    () => tasks.filter((t) => !t.movable).length,
-    [tasks],
+  const lockedTasks = useMemo(
+    () => activeTasks.filter((t) => !t.movable),
+    [activeTasks],
   );
+  const fixedExamCount = lockedTasks.length;
+
+  const focusWeekIndex = useMemo(() => {
+    const hidden = activeReport.weeks.find((w) => w.isHiddenCrunch);
+    if (hidden) return hidden.weekIndex;
+    return activeMetrics.peakWeekIndex || 1;
+  }, [activeReport.weeks, activeMetrics.peakWeekIndex]);
+
+  const excessScaleMax = Math.max(
+    200,
+    students.length * settings.weeklyCapHours * 0.65,
+    flattenProposal?.beforeMetrics.totalExcessHours ?? 0,
+    activeMetrics.totalExcessHours,
+  );
+  const moveBudget = OPTIMIZER_CONFIG.maxMoves;
 
   const overloadedWeeks = useMemo(
     () =>
@@ -274,31 +308,45 @@ export function HodView() {
           onReset={() => setViewMode('2d')}
         >
           {viewMode === '3d' ? (
-            hodSceneTab === 'skyline' ? (
-              <SemesterSkyline3D
-                weeks={activeReport.weeks}
-                beforeWeeks={beforeWeeks}
-                weeklyCapHours={settings.weeklyCapHours}
-                studentCount={students.length}
-                metricMode={skylineMetricMode}
-                selectedWeekIndex={selectedWeekIndex}
-                animTrigger={flattenAnimTrigger}
-                onSelectWeek={(wk) => setSelectedWeekIndex(wk)}
-                onMetricModeChange={setSkylineMetricMode}
-                onFallbackTo2D={() => setViewMode('2d')}
-              />
-            ) : (
-              <StudentConstellation3D
-                students={activeReport.studentList}
-                clusters={activeReport.clusters}
-                weeklyCapHours={settings.weeklyCapHours}
-                totalWeeks={settings.totalWeeks}
-                selectedWeekFilter={constellationWeek}
-                onChangeWeekFilter={setConstellationWeek}
-                onSelectStudent={(id) => setSelectedStudentModalId(id)}
-                onFallbackTo2D={() => setViewMode('2d')}
-              />
-            )
+            <Suspense
+              fallback={
+                <div className="relative h-[440px] w-full overflow-hidden rounded-2xl border border-slate-800/80 bg-[#020617] sm:h-[520px]">
+                  <SkylineViewportSkeleton
+                    label={
+                      hodSceneTab === 'skyline'
+                        ? 'Loading 3D Semester Skyline...'
+                        : 'Loading 3D Student Constellation...'
+                    }
+                  />
+                </div>
+              }
+            >
+              {hodSceneTab === 'skyline' ? (
+                <SemesterSkyline3D
+                  weeks={activeReport.weeks}
+                  beforeWeeks={beforeWeeks}
+                  weeklyCapHours={settings.weeklyCapHours}
+                  studentCount={students.length}
+                  metricMode={skylineMetricMode}
+                  selectedWeekIndex={selectedWeekIndex}
+                  animTrigger={flattenAnimTrigger}
+                  onSelectWeek={(wk) => setSelectedWeekIndex(wk)}
+                  onMetricModeChange={setSkylineMetricMode}
+                  onFallbackTo2D={() => setViewMode('2d')}
+                />
+              ) : (
+                <StudentConstellation3D
+                  students={activeReport.studentList}
+                  clusters={activeReport.clusters}
+                  weeklyCapHours={settings.weeklyCapHours}
+                  totalWeeks={settings.totalWeeks}
+                  selectedWeekFilter={constellationWeek}
+                  onChangeWeekFilter={setConstellationWeek}
+                  onSelectStudent={(id) => setSelectedStudentModalId(id)}
+                  onFallbackTo2D={() => setViewMode('2d')}
+                />
+              )}
+            </Suspense>
           ) : (
             <Heatmap2DView
               mode={hodSceneTab}
@@ -459,7 +507,7 @@ export function HodView() {
               style={{
                 width: `${
                   activeMetrics.totalExcessHours > 0
-                    ? Math.min(100, Math.max(8, (activeMetrics.totalExcessHours / 1200) * 100))
+                    ? Math.min(100, Math.max(8, (activeMetrics.totalExcessHours / excessScaleMax) * 100))
                     : 0
                 }%`,
               }}
@@ -489,146 +537,35 @@ export function HodView() {
               {Math.round(animMoved)}
             </span>
             <span className="font-mono text-xs tabular-nums text-slate-400">
-              / 12 budget
+              / {moveBudget} budget
             </span>
           </div>
           <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-slate-900/90">
             <div
               className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-cyan-300 transition-all duration-500"
-              style={{ width: `${Math.min(100, (activeMetrics.tasksMoved / 12) * 100)}%` }}
+              style={{ width: `${Math.min(100, (activeMetrics.tasksMoved / Math.max(1, moveBudget)) * 100)}%` }}
             />
           </div>
           <p className="mt-2.5 text-[11px] text-slate-400">
-            {fixedExamCount} fixed university exam{fixedExamCount === 1 ? '' : 's'} locked
+            {fixedExamCount} fixed milestone{fixedExamCount === 1 ? '' : 's'} locked
           </p>
         </div>
       </section>
 
-      {/* Flatten Peaks Proposal Panel */}
+      {/* Explainable Flatten Peaks Proposal Panel */}
       {flattenProposal && flattenProposal.improved && (
-        <section
-          aria-label="Flatten Peaks optimization proposal"
-          className="cwr-card-accent cwr-enter rounded-2xl p-6"
-        >
-          <div className="flex flex-col gap-4 border-b border-slate-800/80 pb-5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="space-y-1">
-              <h2 className="text-lg font-semibold tracking-[-0.02em] text-slate-50">
-                Optimization Proposal · {flattenProposal.moves.length} Move{flattenProposal.moves.length === 1 ? '' : 's'}
-              </h2>
-              <p className="text-xs text-slate-300">
-                Peak{' '}
-                <span className="font-mono text-rose-300">
-                  {flattenProposal.beforeMetrics.peakWeeklyLoad.toFixed(1)}h
-                </span>{' '}
-                →{' '}
-                <span className="font-mono font-semibold text-emerald-300">
-                  {flattenProposal.afterMetrics.peakWeeklyLoad.toFixed(1)}h
-                </span>
-                <span className="mx-2 text-slate-600" aria-hidden="true">·</span>
-                Student-weeks over cap{' '}
-                <span className="font-mono text-rose-300">
-                  {flattenProposal.beforeMetrics.studentWeeksOverCap}
-                </span>{' '}
-                →{' '}
-                <span className="font-mono font-semibold text-emerald-300">
-                  {flattenProposal.afterMetrics.studentWeeksOverCap}
-                </span>
-                <span className="mx-2 text-slate-600" aria-hidden="true">·</span>
-                {fixedExamCount} fixed exams untouched
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div
-                className="flex items-center gap-0.5 rounded-xl border border-slate-800 bg-[#040917] p-1"
-                role="group"
-                aria-label="Compare before and after"
-              >
-                <button
-                  type="button"
-                  onClick={() => setFlattenPreviewMode('before')}
-                  className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-all duration-200 ${
-                    flattenPreviewMode === 'before'
-                      ? 'bg-rose-500/85 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-slate-100'
-                  }`}
-                >
-                  Before
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFlattenPreviewMode('after')}
-                  className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-all duration-200 ${
-                    flattenPreviewMode === 'after'
-                      ? 'bg-emerald-500 font-semibold text-slate-950 shadow-sm'
-                      : 'text-slate-400 hover:text-slate-100'
-                  }`}
-                >
-                  After (Replay 3D)
-                </button>
-              </div>
-
-              {isProposalPendingApply ? (
-                <button
-                  type="button"
-                  onClick={applyFlattenProposal}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] transition-all duration-200 hover:bg-emerald-400"
-                >
-                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  Apply All Moves
-                </button>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 px-2 text-xs font-medium text-emerald-300">
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  Applied to schedule
-                </span>
-              )}
-
-              <button
-                type="button"
-                onClick={dismissFlattenProposal}
-                className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
-                aria-label="Close proposal panel"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          <ol className="mt-2 divide-y divide-slate-800/60">
-            {flattenProposal.moves.map((m) => (
-              <li
-                key={`${m.step}-${m.taskId}`}
-                className="flex flex-col gap-2 py-3.5 text-xs transition-colors duration-150 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-baseline gap-2 text-slate-50">
-                    <span className="font-mono text-[11px] tabular-nums text-cyan-400">
-                      {String(m.step).padStart(2, '0')}
-                    </span>
-                    <span className="font-medium">{m.taskTitle}</span>
-                    <span className="font-mono text-[11px] text-slate-400">
-                      {m.courseCode}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 pl-6 leading-relaxed text-slate-400">
-                    {m.reason}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2 pl-6 font-mono text-[11px] tabular-nums sm:pl-0">
-                  <span className="text-slate-400">{formatShortDate(m.fromDate)}</span>
-                  <ArrowRight className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-                  <span className="font-semibold text-emerald-300">
-                    {formatShortDate(m.toDate)}
-                  </span>
-                  <span className="text-slate-500">
-                    ({m.offsetDays > 0 ? `+${m.offsetDays}d` : `${m.offsetDays}d`})
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
+        <FlattenProposalPanel
+          proposal={flattenProposal}
+          previewMode={flattenPreviewMode}
+          isPendingApply={isProposalPendingApply}
+          lockedTasks={lockedTasks}
+          courses={courses}
+          weeklyCapHours={settings.weeklyCapHours}
+          onChangePreviewMode={(mode) => setFlattenPreviewMode(mode)}
+          onApply={applyFlattenProposal}
+          onDismiss={dismissFlattenProposal}
+          onSelectWeek={(wk) => setSelectedWeekIndex(wk)}
+        />
       )}
 
       {/* Balanced 2-Column Analytical Tables */}
@@ -797,15 +734,21 @@ export function HodView() {
                   <tr className="border-b border-slate-800/70 text-[11px] text-slate-400">
                     <th className="py-2.5 pr-3 font-medium">Pairing</th>
                     <th className="px-2 py-2.5 text-right font-medium">Size</th>
-                    <th className="px-2 py-2.5 text-right font-medium">Wk 11</th>
+                    <th className="px-2 py-2.5 text-right font-medium">
+                      Wk {focusWeekIndex}
+                    </th>
                     <th className="px-2 py-2.5 text-right font-medium">Peak</th>
                     <th className="py-2.5 pl-2 text-right font-medium">Over Cap</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/55">
                   {filteredClusters.map((cl) => {
-                    const firstStudent = activeReport.students[cl.studentIds[0]];
-                    const wk11Hrs = firstStudent?.weeks[10]?.hours ?? 0;
+                    let focusWeekPeak = 0;
+                    for (const sid of cl.studentIds) {
+                      const hrs =
+                        activeReport.students[sid]?.weeks[focusWeekIndex - 1]?.hours ?? 0;
+                      if (hrs > focusWeekPeak) focusWeekPeak = hrs;
+                    }
                     return (
                       <tr
                         key={cl.comboKey}
@@ -841,12 +784,12 @@ export function HodView() {
                         </td>
                         <td
                           className={`px-2 py-2.5 text-right font-mono tabular-nums ${
-                            wk11Hrs > settings.weeklyCapHours
+                            focusWeekPeak > settings.weeklyCapHours
                               ? 'font-semibold text-rose-400'
                               : 'text-slate-300'
                           }`}
                         >
-                          {wk11Hrs.toFixed(1)}h
+                          {focusWeekPeak.toFixed(1)}h
                         </td>
                         <td
                           className={`px-2 py-2.5 text-right font-mono tabular-nums ${
@@ -874,6 +817,68 @@ export function HodView() {
             </div>
           )}
         </section>
+      </div>
+
+      {/* Analytical Deep-Dive: Cohort Distribution Spread & Interactive Ramp Timeline */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div
+            className="flex items-center gap-0.5 rounded-xl border border-slate-800/80 bg-[#070e20] p-1"
+            role="tablist"
+            aria-label="Analytical deep-dive views"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={analyticsTab === 'distribution'}
+              onClick={() => setAnalyticsTab('distribution')}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all duration-200 ${
+                analyticsTab === 'distribution'
+                  ? 'bg-[#13203b] text-slate-50 shadow-[inset_0_1px_0_rgba(248,250,252,0.08)]'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+              Cohort Spread
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={analyticsTab === 'timeline'}
+              onClick={() => setAnalyticsTab('timeline')}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all duration-200 ${
+                analyticsTab === 'timeline'
+                  ? 'bg-[#13203b] text-slate-50 shadow-[inset_0_1px_0_rgba(248,250,252,0.08)]'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <GanttChart className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+              Lead-Up Timeline ({activeTasks.length})
+            </button>
+          </div>
+          <span className="text-[11px] text-slate-500">
+            Click any week or deadline bar to open full drilldown
+          </span>
+        </div>
+
+        {analyticsTab === 'distribution' ? (
+          <WorkloadDistributionChart
+            weeks={activeReport.weeks}
+            beforeWeeks={beforeWeeks}
+            weeklyCapHours={settings.weeklyCapHours}
+            selectedWeekIndex={selectedWeekIndex}
+            onSelectWeek={(wk) => setSelectedWeekIndex(wk)}
+          />
+        ) : (
+          <WorkloadTimelineView
+            tasks={activeTasks}
+            courses={courses}
+            report={activeReport}
+            settings={settings}
+            onSelectWeek={(wk) => setSelectedWeekIndex(wk)}
+            onEditTask={(task) => loadTaskIntoDraft(task)}
+          />
+        )}
       </div>
     </div>
   );

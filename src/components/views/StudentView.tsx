@@ -451,80 +451,111 @@ export function StudentView() {
           </div>
         </div>
 
-        <div className="relative h-60 rounded-xl border border-slate-800/80 bg-[#020617] px-3 pt-8 pb-9 sm:px-5">
-          {/* Subtle horizontal guide lines */}
-          {[25, 50, 75].map((line) => (
+        <div className="overflow-x-auto rounded-xl border border-slate-800/80 bg-[#020617]">
+          <div className="min-w-[520px] px-3 pt-7 pb-4 sm:px-5">
+            <div className="relative h-40">
+              {/* Subtle horizontal guide lines aligned to exact plot height */}
+              {[25, 50, 75].map((line) => (
+                <div
+                  key={line}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 border-t border-slate-800/45"
+                  style={{ bottom: `${line}%` }}
+                />
+              ))}
+
+              {/* Pixel-accurate weekly cap reference line */}
+              <div
+                className="pointer-events-none absolute inset-x-0 z-10 border-t border-dashed border-rose-400/80"
+                style={{ bottom: `${capPct}%` }}
+              >
+                <span className="absolute -top-4 right-0 bg-[#020617] px-1.5 font-mono text-[10px] font-medium tabular-nums text-rose-300">
+                  {settings.weeklyCapHours}h cap
+                </span>
+              </div>
+
+              <div
+                className="grid h-full items-end gap-1.5 sm:gap-2"
+                style={{
+                  gridTemplateColumns: `repeat(${summary.weeks.length}, minmax(0, 1fr))`,
+                }}
+              >
+                {summary.weeks.map((w) => {
+                  const pct = Math.max(2, Math.min(100, (w.hours / maxWeekH) * 100));
+                  const isSel = w.weekIndex === activeWeek.weekIndex;
+                  const styleClass = w.overWeeklyCap
+                    ? 'pattern-danger border-rose-400/80 shadow-[0_0_20px_-8px_rgba(244,63,94,0.55)]'
+                    : w.hours >= settings.weeklyCapHours * 0.8
+                      ? 'pattern-warn border-amber-400/75'
+                      : 'pattern-safe border-emerald-400/55';
+                  return (
+                    <button
+                      key={w.weekIndex}
+                      type="button"
+                      onClick={() => setSelectedWeekIdx(w.weekIndex)}
+                      className="group relative flex h-full w-full items-end"
+                      aria-label={`Week ${w.weekIndex}: ${w.hours.toFixed(1)} hours${w.overWeeklyCap ? ', over cap' : ''}`}
+                      aria-pressed={isSel}
+                    >
+                      <div
+                        className={`relative w-full rounded-t-md border transition-all duration-300 group-hover:border-cyan-300 ${styleClass} ${
+                          isSel
+                            ? 'ring-2 ring-cyan-400/85 ring-offset-1 ring-offset-[#020617]'
+                            : ''
+                        }`}
+                        style={{ height: `${pct}%` }}
+                      >
+                        <span
+                          className={`pointer-events-none absolute -top-4.5 left-1/2 hidden -translate-x-1/2 font-mono text-[9px] tabular-nums transition-opacity duration-200 sm:block ${
+                            isSel
+                              ? 'font-semibold text-cyan-300 opacity-100'
+                              : 'text-slate-300 opacity-0 group-hover:opacity-100'
+                          }`}
+                        >
+                          {w.hours.toFixed(0)}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Aligned week labels */}
             <div
-              key={line}
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-3 border-t border-slate-800/45 sm:inset-x-5"
-              style={{ bottom: `calc(2.25rem + ${line}% * 0.72)` }}
-            />
-          ))}
-
-          {/* Weekly cap reference line */}
-          <div
-            className="pointer-events-none absolute inset-x-3 z-10 border-t border-dashed border-rose-400/75 sm:inset-x-5"
-            style={{ bottom: `calc(2.25rem + ${capPct}% * 0.72)` }}
-          >
-            <span className="absolute -top-4 right-0 bg-[#020617] px-1.5 font-mono text-[10px] font-medium tabular-nums text-rose-300">
-              {settings.weeklyCapHours}h cap
-            </span>
-          </div>
-
-          <div className="grid h-full grid-cols-16 items-end gap-1 sm:gap-2">
-            {summary.weeks.map((w) => {
-              const pct = Math.max(4, Math.min(100, (w.hours / maxWeekH) * 100));
-              const isSel = w.weekIndex === activeWeek.weekIndex;
-              const styleClass = w.overWeeklyCap
-                ? 'pattern-danger border-rose-400/80 shadow-[0_0_20px_-8px_rgba(244,63,94,0.55)]'
-                : w.hours >= settings.weeklyCapHours * 0.8
-                  ? 'pattern-warn border-amber-400/75'
-                  : 'pattern-safe border-emerald-400/55';
-              return (
-                <button
-                  key={w.weekIndex}
-                  type="button"
-                  onClick={() => setSelectedWeekIdx(w.weekIndex)}
-                  className="group relative flex h-full flex-col items-center justify-end"
-                  aria-label={`Week ${w.weekIndex}: ${w.hours.toFixed(1)} hours${w.overWeeklyCap ? ', over cap' : ''}`}
-                  aria-pressed={isSel}
-                >
-                  <div className="flex h-full w-full flex-col items-center justify-end">
+              className="mt-2 grid gap-1.5 text-center sm:gap-2"
+              style={{
+                gridTemplateColumns: `repeat(${summary.weeks.length}, minmax(0, 1fr))`,
+              }}
+            >
+              {summary.weeks.map((w) => {
+                const isSel = w.weekIndex === activeWeek.weekIndex;
+                return (
+                  <button
+                    key={w.weekIndex}
+                    type="button"
+                    onClick={() => setSelectedWeekIdx(w.weekIndex)}
+                    className="flex flex-col items-center"
+                  >
                     <span
-                      className={`mb-1 hidden font-mono text-[9px] tabular-nums transition-opacity duration-200 sm:block ${
+                      className={`font-mono text-[10px] tabular-nums transition-colors ${
                         isSel
-                          ? 'font-semibold text-cyan-300 opacity-100'
-                          : 'text-slate-300 opacity-0 group-hover:opacity-100'
+                          ? 'font-semibold text-cyan-300'
+                          : 'text-slate-500 hover:text-slate-300'
                       }`}
                     >
-                      {w.hours.toFixed(0)}
+                      W{w.weekIndex}
                     </span>
-                    <div
-                      className={`w-full rounded-t-md border transition-all duration-300 group-hover:border-cyan-300 ${styleClass} ${
-                        isSel ? 'ring-2 ring-cyan-400/85 ring-offset-1 ring-offset-[#020617]' : ''
-                      }`}
-                      style={{ height: `${pct}%` }}
-                    />
-                  </div>
-                  <span
-                    className={`mt-2 font-mono text-[10px] tabular-nums transition-colors ${
-                      isSel
-                        ? 'font-semibold text-cyan-300'
-                        : 'text-slate-500 group-hover:text-slate-300'
-                    }`}
-                  >
-                    W{w.weekIndex}
-                  </span>
-                  {isSel && (
-                    <span
-                      aria-hidden="true"
-                      className="mt-0.5 h-0.5 w-3 rounded-full bg-cyan-400"
-                    />
-                  )}
-                </button>
-              );
-            })}
+                    {isSel && (
+                      <span
+                        aria-hidden="true"
+                        className="mt-0.5 h-0.5 w-3 rounded-full bg-cyan-400"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </section>

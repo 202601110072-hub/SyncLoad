@@ -5,7 +5,7 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Netlify-22d3ee?style=flat-square&logo=netlify&logoColor=020617)](https://crunchweekradar.netlify.app)
 [![GitHub Repo](https://img.shields.io/badge/GitHub-Repository-0f172a?style=flat-square&logo=github)](https://github.com/202601110072-hub/Crunch-Week-Radar)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict%20Mode-3178c6?style=flat-square&logo=typescript&logoColor=white)](#technology-stack)
-[![Tests](https://img.shields.io/badge/Vitest-35%20Unit%20Tests-10b981?style=flat-square&logo=vitest&logoColor=white)](#testing--linting)
+[![Tests](https://img.shields.io/badge/Vitest-48%20Unit%20Tests-10b981?style=flat-square&logo=vitest&logoColor=white)](#testing--linting)
 
 **Vertical:** Campus — Higher Education Academic Operations  
 **Live Deployment:** [https://crunchweekradar.netlify.app](https://crunchweekradar.netlify.app)  
@@ -17,7 +17,9 @@
 
 **Crunch Week Radar** is an interactive academic workload coordination tool for **HODs / coordinators**, **faculty**, and **students** that identifies and prevents student overload at the moment a deadline is set.
 
-It runs **100% client-side** and works offline after initial load—no backend server, API keys, or external services required—powered by a **pure TypeScript mathematical engine** (zero React imports, covered by 35 Vitest unit tests) and procedural **React Three Fiber 3D visualizations** wrapped in a color-blind-safe, high-contrast dark studio interface.
+It runs **100% client-side** and works offline after initial load—no backend server, API keys, or external services required—powered by a **pure TypeScript mathematical engine** (zero React imports, covered by 48 Vitest unit tests across 9 suites) and lazy-loaded procedural **React Three Fiber 3D visualizations** wrapped in a color-blind-safe, high-contrast dark studio interface.
+
+**Technical Documentation:** [System Architecture](docs/architecture.md) · [Mathematical Model](docs/mathematical-model.md) · [Testing & Verification Report](docs/testing-report.md)
 
 ### Table of Contents
 
@@ -70,11 +72,13 @@ Crunch Week Radar replaces reactive damage control with a shared, real-time coor
 - **3D Semester Skyline** — 16 instanced architectural week-towers rendered procedurally with React Three Fiber, a floating weekly cap plane, animated translucent glow sleeves on overloaded segments above cap, pulsing diamond halos, hover tooltips, and click-to-drilldown interaction.
 - **Metric Perspective Switcher** — Toggle towers live between **Peak Student**, **Batch Avg**, and **Overloaded Count** to expose hidden elective spikes that cohort averages disguise.
 - **3D Student Constellation** — Interactive 3D orbital visualization grouping all 60 students by their exact elective combination and sliced by week, isolating the hidden 12-student overloaded cluster above the red cap disc.
-- **One-Click "Flatten Peaks" Optimizer** — Greedy semester-level scheduler (up to 12 moves) featuring a ~2-second smooth staggered 3D wave animation, wireframe *"before"* ghost silhouettes, animated counting headline metrics, **Before / After** replay toggle, **Undo**, and plain-language explanations for every proposed move.
-- **Precision Headline Metrics** — Dynamically computed peak weekly load, unique students over cap, total excess hours, and tasks shifted—paired with horizontal ratio meters and cap tick marks.
-- **Overloaded Weeks & Elective Combinations Panels** — Rank problem weeks (flagging hidden elective crunches) and search/filter all elective track combinations.
-- **Week Drilldown Drawer & Student Load Curve Modal** — Slide-over week breakdown listing due tasks, overlapping lead-up tasks, locked-exam reasons, quick edit links into the Faculty composer, and an interactive 16-week SVG load curve for any student.
-- **2D Accessible Heatmap & Sortable Table** — Full 2D Elective Track × Week pattern-coded matrix, 16-week bar chart, and sortable table, plus automatic fallback when WebGL is unavailable.
+- **Explainable "Flatten Peaks" Optimizer (`FlattenProposalPanel`)** — Greedy semester-level scheduler (up to 12 moves) featuring a ~2-second smooth staggered 3D wave animation, wireframe *"before"* ghost silhouettes, a 16-week **Before vs. After dual-bar delta strip** with per-week `±Xh` deltas, a **monotonic stepwise relief sparkline** (`Start → M1..M12`), per-move impact readouts (`−std-wks`, `−peak`, `−excess`, `Wfrom → Wto`), plain-language rationale, a collapsible **preserved fixed milestones** audit list, **Before / After** replay toggle, and **Undo**.
+- **Cohort Workload Spread Chart (`WorkloadDistributionChart`)** — Interactive 16-week SVG distribution chart plotting `Min → Median → P90 → Peak` alongside the `Batch Avg` trendline, dashed weekly cap line, optional *Before-Flatten* ghost peak markers, color-blind-safe shapes, and live week hover/click drilldown.
+- **Cross-Course Lead-Up Timeline (`WorkloadTimelineView`)** — Interactive 16-week Gantt-style timeline rendering tapered horizontal ramp bars ending on each task's due date, filterable by course/core/elective, movable/locked status, and search query, with conflict severity icons, overloaded week shading, and one-click Edit into the Faculty composer.
+- **Precision Headline Metrics** — Dynamically computed peak weekly load, unique students over cap, total excess hours, and distinct tasks shifted—paired with horizontal ratio meters and dynamically scaled cap tick marks.
+- **Overloaded Weeks & Elective Combinations Panels** — Rank problem weeks (flagging hidden elective crunches) and search/filter all elective track combinations against a dynamically selected focus week (hidden crunch week or peak week).
+- **Synchronized Week Drilldown Drawer & Student Load Curve Modal** — Slide-over week breakdown and 16-week SVG personal load curve that stay synchronized with the active HOD skyline perspective (displaying a clear preview banner whenever inspecting an unapplied Flatten Peaks *After* schedule), complete with full dialog keyboard accessibility (`Escape` close, scroll lock, focus trap, and focus restoration).
+- **2D Accessible Heatmap & Sortable Table** — Full 2D Elective Track × Week pattern-coded native HTML table matrix, pixel-aligned 16-week bar chart, and `aria-sort`-annotated sortable table, plus automatic fallback when WebGL is unavailable.
 
 ### Faculty (`Faculty`)
 
@@ -93,10 +97,11 @@ Crunch Week Radar replaces reactive damage control with a shared, real-time coor
 
 ### Shared Platform Capabilities
 
-- **Data & CSV Workspace (`Data & CSV`)** — Strict RFC 4180 CSV parser and **Zod-validated** import/export with row-and-field error reporting, sample invalid CSV tester, spreadsheet formula-injection protection on export, and a **1 MB** upload safety limit.
-- **Configurable Semester Rules & Quick Caps Modal** — Live controls for weekly cap, daily cap, optimizer move window (`±days`), per-task-type lead-up windows, campus holidays list, reduced motion toggle, and **Reset Demo Data**.
+- **Data & CSV Workspace (`Data & CSV`)** — Strict RFC 4180 CSV parser and **Zod-validated** import/export reporting **exact physical line numbers** (accounting for blank lines and multiline quoted fields), downloadable **CSV template**, non-blocking **advisory warnings** (unrecognized columns, out-of-semester dates, campus holidays, weekends), validated pre-import summary card, spreadsheet formula-injection protection on export, a **2,000-row cap** (`MAX_CSV_ROWS`), and a **1 MB** upload safety limit.
+- **Resilient Local Persistence (`persistence.ts`)** — Strict Zod startup validation on `localStorage` (`cwr_state_v1`) covering version, bounds (up to 2,000 tasks / 10,000 logs), ISO dates, unique task IDs, course references, and settings ranges—dropping orphaned logs and automatically recovering cleanly to the deterministic seed dataset with a warning toast if stored data is malformed.
+- **Configurable Semester Rules & Quick Caps Modal** — Live controls for weekly cap, daily cap, optimizer move window (`±days`), per-task-type lead-up windows, campus holidays list (with confirmation toasts), reduced motion toggle, and **Reset Demo Data**.
 - **Built-In 90-Second Guided Demo** — Sticky walkthrough dock (`GuidedDemoOverlay`) that drives real application state across all 8 narrative steps with play/pause, auto-advance, clickable step progress rail, and keyboard controls (`←`, `→`, `Esc`).
-- **Accessibility & Performance Guardrails** — Color-blind-safe semantic palette (emerald `#10b981`, amber `#f59e0b`, rose `#f43f5e`, cyan `#22d3ee`) always paired with icons, diagonal/cross-hatch patterns (`.pattern-safe`, `.pattern-warn`, `.pattern-danger`), and text labels; visible focus rings; ARIA roles; `prefers-reduced-motion` support; React Error Boundaries around 3D scenes; zero `backdrop-filter` over WebGL canvases; and zero `dangerouslySetInnerHTML`.
+- **Accessibility & Performance Guardrails** — Lazy-loaded 3D scenes (`React.lazy` + `Suspense`) with Vite `three-vendor` chunk splitting so 2D/Student/CSV views avoid parsing Three.js upfront; color-blind-safe semantic palette (emerald `#10b981`, amber `#f59e0b`, rose `#f43f5e`, cyan `#22d3ee`) always paired with icons, diagonal/cross-hatch patterns (`.pattern-safe`, `.pattern-warn`, `.pattern-danger`), and text labels; dialog focus trapping (`useDialogA11y`); `aria-sort` tables; mobile horizontal scroll wrappers for charts; visible focus rings; `prefers-reduced-motion` support; React Error Boundaries around 3D scenes; zero `backdrop-filter` over WebGL canvases; and zero `dangerouslySetInnerHTML`.
 
 ---
 
@@ -179,12 +184,15 @@ For a draft or edited deadline (excluding the task's previous version when editi
 - **Past dates** (`< referenceDate`)
 - **Dates outside the 16-week semester bounds**
 
-Valid candidates are ranked **lexicographically** (smallest tuple wins), returning the top 3 suggestions:
+Every candidate date (and the baseline comparison for `deltaStudentsOverCap` / `deltaPeakHours`) is scored **symmetrically across a single unified week window** (the union of the proposed task's spread weeks and every candidate-reachable week) so cross-week shifts are compared apples-to-apples. Valid candidates are ranked **lexicographically** (smallest tuple wins), returning the top 3 suggestions:
 
 1. Number of affected students over `weeklyCapHours`
 2. Peak student weekly load (hours)
 3. Total excess weekly hours above `weeklyCapHours`
 4. Absolute distance in calendar days from the original due date
+5. ISO date ascending (deterministic tie-breaker)
+
+Past due dates (`< referenceDate`) without overload are elevated to **`caution`** severity so faculty see a clear warning instead of a clean check.
 
 ### 5. Flatten Peaks Greedy Optimizer (`src/engine/optimizer.ts`)
 
@@ -193,7 +201,11 @@ A deterministic greedy optimization loop capped at **12 moves** (`OPTIMIZER_CONF
 1. Identify the worst overloaded week (ranked by students over cap, then peak student weekly load, then total excess hours).
 2. For every **movable** task (`movable: true`) contributing spread load to that week, evaluate all valid candidate dates anchored to `±moveWindowDays` from the task's **original** due date (preventing unbounded drift across the semester). Fixed tasks (`movable: false`) are **never** modified.
 3. Select and apply the single move producing the largest strict improvement in the global objective. Terminate early once no move strictly improves the schedule.
-4. **Performance optimization:** Inner-loop candidate scoring uses exact flat **`Float64Array` delta buffers** rather than rebuilding full day-contribution maps per candidate, evaluating 60 students × 16 weeks in milliseconds before generating an ordered move list with plain-language explanations and before/after metrics.
+4. **Performance & numerical precision:** Inner-loop candidate scoring uses exact flat **`Float64Array` delta buffers** rather than rebuilding full day-contribution maps per candidate, and after each committed move the delta buffers are re-synced directly from the exact recomputed `SemesterLoadReport` to eliminate floating-point drift. Each step snapshot tracks exact distinct moved tasks (`tasksMoved`).
+
+On the seeded CSE Semester 5 baseline, Flatten Peaks shifts **12 movable tasks** while leaving both fixed university exams untouched, reducing peak weekly load from **`34.64h` → `21.03h`**, unique overloaded students from **`60` → `0`**, overloaded student-weeks from **`132` → `0`**, and total excess weekly hours from **`1,166.90h` → `0.00h`**.
+
+> For full formal equations, worked proofs, and complexity analysis, see [`docs/mathematical-model.md`](docs/mathematical-model.md).
 
 ### 6. Dynamic Headline Metrics (`src/engine/metrics.ts`)
 
@@ -205,13 +217,17 @@ Every headline indicator—peak weekly load, unique overloaded students, overloa
 
 ```text
 Crunch-Week-Radar/
+├── docs/
+│   ├── architecture.md                 # System architecture, state sync, lazy 3D & security model
+│   ├── mathematical-model.md           # Formal equations, proofs, invariants & worked examples
+│   └── testing-report.md               # Verified Vitest/tsc/build output & manual QA checklist
 ├── index.html                          # Entry HTML, Google Fonts (Geist, Inter, JetBrains Mono)
 ├── package.json                        # Scripts & dependencies
 ├── tsconfig.json                       # TypeScript strict configuration
-├── vite.config.ts                      # Vite 8 + Tailwind CSS v4 plugin config
+├── vite.config.ts                      # Vite 8 + Tailwind CSS v4 + three-vendor manualChunks
 └── src/
     ├── main.tsx                        # React 19 root mount
-    ├── App.tsx                         # Sticky top bar, role navigation, toast system
+    ├── App.tsx                         # Sticky top bar, role navigation, synced modals, toasts
     ├── index.css                       # CSS variables, studio dark surfaces, color-blind patterns
     ├── engine/                         # Pure TypeScript mathematical core (zero React imports)
     │   ├── types.ts                    # Domain data model & report interfaces
@@ -222,35 +238,40 @@ Crunch-Week-Radar/
     │   ├── spread.ts                   # (i + 1)^1.5 lead-up ramp spreading
     │   ├── calibration.ts              # Bayesian shrinkage multiplier k with clamping
     │   ├── load.ts                     # Per-student daily/weekly aggregation & hidden crunches
-    │   ├── clash.ts                    # Live clash check & lexicographic candidate ranking
+    │   ├── clash.ts                    # Symmetric unified-window clash check & lex ranking
     │   ├── optimizer.ts                # Greedy Flatten Peaks solver with Float64Array deltas
     │   ├── metrics.ts                  # Headline impact metric calculators
-    │   ├── csv.ts                      # RFC 4180 CSV parser, Zod schema & formula-injection guard
+    │   ├── csv.ts                      # RFC 4180 parser (exact line numbers), Zod & advisory checks
+    │   ├── persistence.ts              # Strict Zod validator for localStorage payloads
     │   ├── index.ts                    # Barrel exports
-    │   └── engine.test.ts              # 35 Vitest unit tests across 8 suites
+    │   └── engine.test.ts              # 48 Vitest unit tests across 9 suites
     ├── store/
-    │   └── useRadarStore.ts            # Zustand v5 store + versioned localStorage (cwr_state_v1)
+    │   └── useRadarStore.ts            # Zustand v5 store, getActiveScheduleView & undo hygiene
     ├── hooks/
     │   ├── useWebGLStatus.ts           # WebGL capability & software-renderer detection
-    │   └── useAnimatedNumber.ts        # Smooth tabular counter interpolation
+    │   ├── useAnimatedNumber.ts        # Smooth tabular counter interpolation
+    │   └── useDialogA11y.ts            # Escape close, scroll lock, focus trap & restoration
     └── components/
         ├── ErrorBoundary.tsx           # Graceful fallback card around 3D viewports
         ├── GuidedDemoOverlay.tsx       # 8-step interactive 90-second walkthrough dock
         ├── ui/
         │   └── StatePrimitives.tsx     # EmptyRadarState SVG & SkylineViewportSkeleton
-        ├── scene/
+        ├── scene/                      # Lazy-loaded via React.lazy + Suspense
         │   ├── sceneUtils.ts           # Palette constants, procedural radar floor & label textures
         │   ├── SemesterSkyline3D.tsx   # 16-week instanced 3D skyline + Flatten Peaks wave animation
         │   ├── StudentConstellation3D.tsx # 60-student orbital elective cluster view
         │   └── FacultyPreview3D.tsx    # Compact real-time 3D clash & hover-preview skyline
         └── views/
-            ├── HodView.tsx             # HOD dashboard, metrics, Flatten Peaks proposal, panels
-            ├── Heatmap2DView.tsx       # Accessible 2D Elective Track × Week matrix & sortable table
+            ├── HodView.tsx             # HOD dashboard, metrics, dynamic focus week, tabbed charts
+            ├── FlattenProposalPanel.tsx # Explainable delta strip, sparkline, move impacts & locks
+            ├── WorkloadDistributionChart.tsx # 16-week Min/Median/P90/Peak SVG spread chart
+            ├── WorkloadTimelineView.tsx # Cross-course tapered lead-up ramp timeline
+            ├── Heatmap2DView.tsx       # Accessible 2D native-table matrix & aria-sort table
             ├── FacultyView.tsx         # Deadline composer, verdict card, top-3 dates, ramp chart
             ├── StudentView.tsx         # Personal weekly chart, 7-day breakdown, effort logging
-            ├── DataCsvView.tsx         # CSV import/export, caps, lead days & holiday manager
-            ├── WeekDrilldownDrawer.tsx # Slide-over week task & overloaded-student breakdown
-            ├── StudentCurveModal.tsx   # 16-week SVG personal workload curve dialog
+            ├── DataCsvView.tsx         # CSV template, preview summary, line-level errors & holidays
+            ├── WeekDrilldownDrawer.tsx # Slide-over week breakdown (preview-synced & focus-trapped)
+            ├── StudentCurveModal.tsx   # 16-week SVG personal curve dialog (preview-synced)
             └── SettingsModal.tsx       # Quick workload caps & reduced-motion sliders
 ```
 
@@ -325,10 +346,10 @@ npm run preview
 
 ## Testing & Linting
 
-All unit tests live in `src/engine/engine.test.ts` and validate the pure TypeScript engine across **8 test suites (35 unit tests total)**.
+All unit tests live in `src/engine/engine.test.ts` and validate the pure TypeScript engine across **9 test suites (48 unit tests total)**. See [`docs/testing-report.md`](docs/testing-report.md) for full verified output and the manual browser QA checklist.
 
 ```bash
-# Run all 35 Vitest unit tests once
+# Run all 48 Vitest unit tests once
 npm test
 
 # Run Vitest in interactive watch mode
@@ -341,15 +362,16 @@ npm run lint
 ### Existing Test Suite Coverage (`src/engine/engine.test.ts`)
 
 1. **Lead-up spreading algorithm** (5 tests) — weight normalization across all task types, strictly increasing `(i + 1)^1.5` ramp, exact conservation of `effectiveHours`, custom `leadDays` overrides, safe handling of zero/negative hours.
-2. **Shrinkage calibration & clamping** (7 tests) — `k = 1` baseline with no logs, odd/even median calculation, Bayesian shrinkage (`m = 3`), strict `(courseId, taskType)` isolation, upper clamp `2.5`, lower clamp `0.5`, and `NaN` / `Infinity` safety.
-3. **Deterministic seed data & hidden overloaded group detection** (4 tests) — identical output for identical seeds, structural department counts and 2 fixed exams, deliberate batch crunch weeks (Weeks 6 & 9), and hidden 12-student overload in Week 11 while batch average stays below cap.
+2. **Shrinkage calibration & clamping** (8 tests) — `k = 1` baseline with no logs, odd/even median calculation, Bayesian shrinkage (`m = 3`), strict `(courseId, taskType)` isolation, upper clamp `2.5`, lower clamp `0.5`, `NaN` / `Infinity` safety, and zero/negative/non-finite log rejection consistent with UI validation.
+3. **Deterministic seed data & hidden overloaded group detection** (5 tests) — identical output for identical seeds, structural department counts and 2 fixed exams, deliberate batch crunch weeks (Weeks 6 & 9), hidden 12-student overload in Week 11 while batch average stays below cap, and weekly percentile order invariant (`min <= median <= P90 <= peak`).
 4. **Date utilities & candidate filtering** (4 tests) — real calendar date validation, UTC weekend detection, skipping weekends/holidays/past dates, Monday-anchored semester week mapping.
-5. **Clash check & lexicographic ranking** (3 tests) — strict 4-tier lexicographic tie-breaking, Week 13 clash detection with top 3 valid alternatives, no double-counting when editing an existing deadline.
-6. **Flatten Peaks greedy semester optimizer** (4 tests) — reduces seeded semester overload within 12 moves with plain-language reasons, never moves fixed (`movable: false`) tasks, never increases overload on balanced or all-fixed schedules, monotonic non-increasing overload at every step.
-7. **CSV import/export strict validation** (6 tests) — lossless round-trip of all seeded tasks, empty input rejection, missing header rejection, invalid `courseId` / task type / non-positive hours / impossible dates rejection, duplicate task ID rejection, and spreadsheet formula-injection protection on export.
+5. **Clash check & lexicographic ranking** (5 tests) — strict 5-tier lexicographic tie-breaking, Week 13 clash detection with top 3 valid alternatives, no double-counting when editing an existing deadline, past-date elevation to `caution` severity, and symmetric scoring over a single unified week window.
+6. **Flatten Peaks greedy semester optimizer** (5 tests) — reduces seeded semester overload within 12 moves with plain-language reasons, never moves fixed (`movable: false`) tasks, never increases overload on balanced or all-fixed schedules, monotonic non-increasing overload at every step, and exact `distinctMoved` tracking per step snapshot.
+7. **CSV import/export strict validation** (10 tests) — lossless round-trip of all seeded tasks, empty input rejection, missing header rejection, invalid `courseId` / task type / non-positive hours / impossible dates rejection, duplicate task ID rejection, formula-injection guard on export, exact physical line numbers across blank spacer rows, advisory warnings (unrecognized columns, out-of-semester, holiday, weekend), `MAX_CSV_ROWS` (`2,000`) safety limit enforcement, and downloadable CSV template round-trip.
 8. **Headline metrics computation** (2 tests) — safe zeroed metrics on empty task sets and dynamic recomputation when `weeklyCapHours` changes.
+9. **Persisted localStorage payload validation** (4 tests) — valid payload acceptance, rejection of wrong schema version / malformed `dueDate` / unknown `courseId` / non-positive `effortHours`, duplicate task ID rejection, and safe cleanup of orphaned logs plus fallback of invalid active role account IDs.
 
-> Note: UI component tests and end-to-end browser tests are not currently included; testing focuses on the core scheduling and optimization engine.
+> Note: Automated UI component tests and end-to-end browser tests are not currently included; testing focuses on the core scheduling, validation, and optimization engine, paired with a manual QA checklist in `docs/testing-report.md`.
 
 ---
 
@@ -390,7 +412,7 @@ Developed iteratively across clear engineering phases:
 4. **Procedural 3D scenes** — `SemesterSkyline3D`, `StudentConstellation3D`, and `FacultyPreview3D` with instanced multi-part geometry, cap planes, hover raycasting, animated overload glow sleeves, and ~2s staggered Flatten Peaks animations.
 5. **Role-specific HOD, Faculty & Student workspaces** — Including the Week Drilldown drawer, Student Load Curve SVG modal, and studio dark UI redesign.
 6. **90-second Guided Demo & accessibility hardening** — Color-blind-safe hatching patterns, keyboard navigation, ARIA attributes, WebGL fallback, `prefers-reduced-motion`, loading skeletons, empty states, and Error Boundaries.
-7. **Verification & static deployment** — Strict `tsc --noEmit` check, 35/35 Vitest unit tests, production Vite bundle, and Netlify deployment.
+7. **Audit & judge-readiness elevation** — Added strict Zod `localStorage` validation with corruption recovery, symmetric unified-window clash scoring, exact per-step optimizer re-sync, preview-synced drilldown modals, explainable `FlattenProposalPanel`, `WorkloadDistributionChart`, `WorkloadTimelineView`, exact physical CSV line numbers with advisory warnings & downloadable template, `useDialogA11y` focus trapping, lazy-loaded 3D bundle splitting, 48/48 passing Vitest unit tests, and dedicated `docs/` documentation.
 
 ---
 
@@ -416,4 +438,4 @@ Developed iteratively across clear engineering phases:
 - **Notification & Approval Workflows:** Formal reschedule request notifications between HODs and course faculty when applying Flatten Peaks proposals.
 - **Multi-Semester & Cross-Department Views:** Tracking open electives shared across multiple engineering and humanities departments.
 - **Advanced Scheduling Constraints:** Faculty unavailability days, prerequisite ordering between paired lab/lecture tasks, and optional exact solver mode (MILP/CP-SAT) for larger cohorts.
-- **Automated UI & E2E Tests:** Adding Playwright/React Testing Library suites on top of the existing 35 engine unit tests.
+- **Automated UI & E2E Tests:** Adding Playwright/React Testing Library suites on top of the existing 48 engine unit tests.

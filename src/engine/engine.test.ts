@@ -4,6 +4,8 @@ import {
   DEFAULT_LEAD_DAYS,
   DEFAULT_SETTINGS,
   DEPARTMENT_CONFIG,
+  MAX_CSV_ROWS,
+  STORAGE_VERSION,
   addDays,
   calibrationKey,
   clampFactor,
@@ -15,6 +17,7 @@ import {
   computeSemesterLoad,
   exportTasksToCsv,
   flattenPeaks,
+  generateCsvTemplate,
   generateSeedData,
   getCalibrationFactor,
   getEffectiveHours,
@@ -26,6 +29,7 @@ import {
   isWeekend,
   runClashCheck,
   spreadTaskHours,
+  validatePersistedPayload,
 } from './index';
 import type { ActualLog, Settings, Task } from './types';
 
@@ -169,6 +173,18 @@ describe('2. Shrinkage calibration & clamping', () => {
     expect(clampFactor(Number.NaN)).toBe(1);
     expect(clampFactor(Number.POSITIVE_INFINITY)).toBe(1);
   });
+
+  it('ignores zero, negative, and non-finite hour logs consistently with UI validation', () => {
+    const logs: ActualLog[] = [
+      { taskId: 'T1', studentId: 'S1', hours: 0 },
+      { taskId: 'T1', studentId: 'S2', hours: -4 },
+      { taskId: 'T1', studentId: 'S3', hours: Number.NaN },
+      { taskId: 'T1', studentId: 'S4', hours: Number.POSITIVE_INFINITY },
+    ];
+    const cals = computeCalibrations(sampleTasks, logs);
+    expect(cals[calibrationKey('CS301', 'assignment')]).toBeUndefined();
+    expect(getCalibrationFactor('CS301', 'assignment', cals)).toBe(1);
+  });
 });
 
 describe('3. Deterministic seed data & hidden overloaded group detection', () => {
@@ -231,6 +247,24 @@ describe('3. Deterministic seed data & hidden overloaded group detection', () =>
     expect(hiddenCluster).toBeDefined();
     expect(hiddenCluster?.studentCount).toBe(12);
     expect(hiddenCluster?.isHiddenRiskGroup).toBe(true);
+  });
+
+  it('maintains weekly distribution order invariant min <= median <= P90 <= peak across all weeks', () => {
+    const data = generateSeedData();
+    const report = computeSemesterLoad(
+      data.students,
+      data.courses,
+      data.tasks,
+      data.logs,
+      data.settings,
+    );
+    for (const w of report.weeks) {
+      expect(w.minStudentHours).toBeLessThanOrEqual(w.batchMedianHours + 1e-9);
+      expect(w.batchMedianHours).toBeLessThanOrEqual(w.p90Hours + 1e-9);
+      expect(w.p90Hours).toBeLessThanOrEqual(w.peakStudentHours + 1e-9);
+      expect(w.minStudentHours).toBeLessThanOrEqual(w.batchAvgHours + 1e-9);
+      expect(w.batchAvgHours).toBeLessThanOrEqual(w.peakStudentHours + 1e-9);
+    }
   });
 });
 
@@ -352,6 +386,68 @@ describe('5. Clash check & lexicographic ranking', () => {
       6,
     );
   });
+
+  it('elevates severity to caution when proposed due date is before referenceDate', () => {
+    const data = generateSeedData();
+    const pastDraft: Task = {
+      id: 'PAST-CHECK',
+      courseId: 'CS301',
+      title: 'Early Low-Effort Quiz',
+      type: 'quiz',
+      effortHours: 1,
+      dueDate: data.settings.semesterStartDate, // Week 1 Monday
+      movable: true,
+    };
+    const res = runClashCheck(
+      pastDraft,
+      [],
+      data.students,
+      data.courses,
+      [],
+      { ...data.settings, referenceDate: addDays(data.settings.semesterStartDate, 14) },
+    );
+    expect(res.isPastDate).toBe(true);
+    expect(res.resultingStudentsOverCap).toBe(0);
+    expect(res.severity).toBe('caution');
+  });
+
+  it('scores candidate dates symmetrically over a single unified week window', () => {
+    const data = generateSeedData();
+    // Place a heavy baseline spike strictly in Week 10 (adjacent left) while Week 11 & 12 are empty
+    const spike: Task = {
+      id: 'BASE-SPIKE',
+      courseId: 'CS301',
+      title: 'Baseline Spike',
+      type: 'assignment',
+      effortHours: 30,
+      dueDate: addDays(data.settings.semesterStartDate, 9 * 7 + 4), // W10 Fri
+      movable: false,
+    };
+    // Draft due W11 Tue (3d quiz); moving -4d touches W10, moving +3d stays inside W11
+    const draft: Task = {
+      id: 'SYM-DRAFT',
+      courseId: 'CS301',
+      title: 'Symmetric Quiz',
+      type: 'quiz',
+      effortHours: 3,
+      dueDate: addDays(data.settings.semesterStartDate, 10 * 7 + 1), // W11 Tue
+      movable: true,
+    };
+    const res = runClashCheck(
+      draft,
+      [spike],
+      data.students,
+      data.courses,
+      [],
+      data.settings,
+    );
+    // All candidates include W10 in the unified comparison window, so moving into W10
+    // produces strictly higher peak than staying clean in W11 (deltaPeakHours >= 0 vs 0).
+    for (const alt of res.topAlternatives) {
+      expect(alt.deltaStudentsOverCap).toBeLessThanOrEqual(0);
+    }
+    expect(res.topAlternatives[0].weekIndex).toBe(11);
+  });
 });
 
 describe('6. Flatten Peaks greedy semester optimizer', () => {
@@ -448,6 +544,32 @@ describe('6. Flatten Peaks greedy semester optimizer', () => {
       prevSW = move.metricsAfter.studentWeeksOverCap;
     }
   });
+
+  it('tracks distinct moved tasks accurately on every step snapshot and final summary', () => {
+    const data = generateSeedData();
+    const res = flattenPeaks(
+      data.tasks,
+      data.students,
+      data.courses,
+      data.logs,
+      data.settings,
+    );
+    const originalDue = new Map(data.tasks.map((t) => [t.id, t.dueDate]));
+    const currentDue = new Map(originalDue);
+    for (const move of res.moves) {
+      currentDue.set(move.taskId, move.toDate);
+      let distinct = 0;
+      for (const [id, d] of currentDue.entries()) {
+        if (d !== originalDue.get(id)) distinct++;
+      }
+      expect(move.metricsAfter.tasksMoved).toBe(distinct);
+    }
+    if (res.moves.length > 0) {
+      expect(res.moves[res.moves.length - 1].metricsAfter.tasksMoved).toBe(
+        res.afterMetrics.tasksMoved,
+      );
+    }
+  });
 });
 
 describe('7. CSV import/export strict validation', () => {
@@ -515,6 +637,54 @@ describe('7. CSV import/export strict validation', () => {
     const csv = exportTasksToCsv(risky);
     expect(csv).toContain("'=CMD");
   });
+
+  it('reports exact physical line numbers when CSV contains blank spacer rows', () => {
+    const withBlanks = [
+      'id,courseId,title,type,effortHours,dueDate,movable,lockedReason', // line 1
+      '', // line 2 (blank)
+      'T-OK,CS301,Valid Task,assignment,4,2026-09-10,true,', // line 3
+      '   ', // line 4 (whitespace)
+      '', // line 5 (blank)
+      'T-ERR,NOPE999,Bad Course,assignment,4,2026-09-10,true,', // line 6
+    ].join('\n');
+    const parsed = importTasksFromCsv(withBlanks, data.courses);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.errors).toHaveLength(1);
+    expect(parsed.errors[0].row).toBe(6);
+  });
+
+  it('emits advisory warnings for out-of-semester, holiday, weekend dates, and extra columns', () => {
+    const holidayDate = data.settings.holidays[1]; // 2026-09-07 (Mon, campus holiday)
+    const csvWithWarnings = [
+      'id,courseId,title,type,effortHours,dueDate,movable,lockedReason,notes',
+      'T-W1,CS301,Outside Term,assignment,4,2027-02-15,true,,extra',
+      `T-W2,CS301,On Holiday,quiz,2,${holidayDate},true,,extra`,
+      'T-W3,CS301,On Saturday,quiz,2,2026-08-22,true,,extra',
+    ].join('\n');
+    const parsed = importTasksFromCsv(csvWithWarnings, data.courses, data.settings);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.warnings.some((w) => /unrecognized column/i.test(w))).toBe(true);
+    expect(parsed.warnings.some((w) => /outside the/i.test(w))).toBe(true);
+    expect(parsed.warnings.some((w) => /holiday/i.test(w))).toBe(true);
+    expect(parsed.warnings.some((w) => /weekend/i.test(w))).toBe(true);
+  });
+
+  it('blocks CSV imports exceeding MAX_CSV_ROWS safety limit', () => {
+    const lines = ['id,courseId,title,type,effortHours,dueDate,movable,lockedReason'];
+    for (let i = 0; i <= MAX_CSV_ROWS; i++) {
+      lines.push(`T-${i},CS301,Task ${i},quiz,2,2026-09-10,true,`);
+    }
+    const parsed = importTasksFromCsv(lines.join('\n'), data.courses);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.errors[0].message).toMatch(/safety limit/i);
+  });
+
+  it('generates a valid downloadable CSV template that passes strict import validation', () => {
+    const tpl = generateCsvTemplate();
+    const parsed = importTasksFromCsv(tpl, data.courses, data.settings);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.tasks.length).toBeGreaterThanOrEqual(3);
+  });
 });
 
 describe('8. Headline metrics computation', () => {
@@ -555,5 +725,78 @@ describe('8. Headline metrics computation', () => {
     const looseM = computeHeadlineMetrics(looseReport);
     expect(strictM.studentWeeksOverCap).toBeGreaterThan(looseM.studentWeeksOverCap);
     expect(looseM.studentWeeksOverCap).toBe(0);
+  });
+});
+
+describe('9. Persisted localStorage payload validation', () => {
+  const data = generateSeedData();
+  const catalog = {
+    courseIds: new Set(data.courses.map((c) => c.id)),
+    facultyIds: new Set(data.faculty.map((f) => f.id)),
+    studentIds: new Set(data.students.map((s) => s.id)),
+    defaultFacultyId: 'FAC-2',
+    defaultStudentId: 'STU-01',
+  };
+
+  const makeValid = () => ({
+    version: STORAGE_VERSION,
+    tasks: data.tasks.slice(0, 3),
+    logs: [{ taskId: data.tasks[0].id, studentId: 'STU-01', hours: 5 }],
+    settings: data.settings,
+    tasksMovedCount: 2,
+    activeRole: 'hod' as const,
+    activeFacultyId: 'FAC-1',
+    activeStudentId: 'STU-05',
+    viewMode: '3d' as const,
+  });
+
+  it('accepts a valid persisted payload intact', () => {
+    const res = validatePersistedPayload(makeValid(), catalog);
+    expect(res).not.toBeNull();
+    expect(res?.tasks).toHaveLength(3);
+    expect(res?.logs).toHaveLength(1);
+    expect(res?.activeFacultyId).toBe('FAC-1');
+  });
+
+  it('rejects wrong version, malformed dueDate, unknown courseId, and non-positive effortHours', () => {
+    expect(
+      validatePersistedPayload({ ...makeValid(), version: 'old-v0' }, catalog),
+    ).toBeNull();
+
+    const badDate = makeValid();
+    badDate.tasks = [{ ...badDate.tasks[0], dueDate: '2026-02-30' }];
+    expect(validatePersistedPayload(badDate, catalog)).toBeNull();
+
+    const badCourse = makeValid();
+    badCourse.tasks = [{ ...badCourse.tasks[0], courseId: 'FAKE-999' }];
+    expect(validatePersistedPayload(badCourse, catalog)).toBeNull();
+
+    const badEffort = makeValid();
+    badEffort.tasks = [{ ...badEffort.tasks[0], effortHours: -3 }];
+    expect(validatePersistedPayload(badEffort, catalog)).toBeNull();
+  });
+
+  it('rejects duplicate task IDs in persisted data', () => {
+    const dup = makeValid();
+    dup.tasks = [dup.tasks[0], { ...dup.tasks[1], id: dup.tasks[0].id }];
+    expect(validatePersistedPayload(dup, catalog)).toBeNull();
+  });
+
+  it('drops orphaned logs and resets invalid role account IDs to safe defaults', () => {
+    const payload = {
+      ...makeValid(),
+      logs: [
+        { taskId: data.tasks[0].id, studentId: 'STU-01', hours: 4 },
+        { taskId: 'DELETED-TASK', studentId: 'STU-01', hours: 4 },
+        { taskId: data.tasks[0].id, studentId: 'UNKNOWN-STU', hours: 4 },
+      ],
+      activeFacultyId: 'FAC-GONE',
+      activeStudentId: 'STU-GONE',
+    };
+    const res = validatePersistedPayload(payload, catalog);
+    expect(res).not.toBeNull();
+    expect(res?.logs).toHaveLength(1);
+    expect(res?.activeFacultyId).toBe('FAC-2');
+    expect(res?.activeStudentId).toBe('STU-01');
   });
 });

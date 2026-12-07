@@ -1,0 +1,134 @@
+# Crunch Week Radar — System Architecture
+
+> Architectural reference for **Crunch Week Radar** (100% client-side, offline-capable React 19 + TypeScript + Vite 8 + React Three Fiber web application).  
+> Live Demo: [https://crunchweekradar.netlify.app](https://crunchweekradar.netlify.app) · Repo: [https://github.com/202601110072-hub/Crunch-Week-Radar](https://github.com/202601110072-hub/Crunch-Week-Radar)
+
+---
+
+## 1. Architectural Principles
+
+1. **Zero-Backend Static SPA** — The application compiles to static HTML, CSS, and JavaScript inside `dist/`. No server runtime, API keys, external databases, or AI/LLM endpoints are called at runtime.
+2. **Pure TypeScript Mathematical Core (`src/engine/`)** — All scheduling, ramp spreading, calibration, clash checking, greedy optimization, CSV validation, and persistence validation reside in `src/engine/` with **zero React, DOM, or WebGL imports**. This guarantees deterministic behavior, straightforward unit testing under Node (`vitest`), and strict separation of concerns.
+3. **Unidirectional Derived State** — Raw mutable inputs (`tasks`, `logs`, `settings`) live in a single Zustand v5 store (`src/store/useRadarStore.ts`). All reports, calibration maps, and headline metrics (`report`, `headlineMetrics`) are deterministically derived from those inputs rather than manually patched.
+4. **Deferred 3D Rendering & Graceful Degradation** — All three WebGL viewports (`SemesterSkyline3D`, `StudentConstellation3D`, `FacultyPreview3D`) are lazy-loaded via `React.lazy` + `Suspense`, isolated inside React `ErrorBoundary` components, and backed by an accessible 2D fallback whenever WebGL is unavailable.
+
+---
+
+## 2. Layered System Diagram
+
+```text
+┌─────────────────────────────────────────────────────────────────────────┐
+│                       Presentation Layer (React 19)                     │
+│  ┌─────────────┐  ┌──────────────┐  ┌─────────────┐  ┌───────────────┐  │
+│  │  HodView    │  │ FacultyView  │  │ StudentView │  │ DataCsvView   │  │
+│  │  Heatmap2D  │  │ (Live Clash) │  │ (Log Hours) │  │ (Import/Caps) │  │
+│  └──────┬──────┘  └──────┬───────┘  └──────┬──────┘  └───────┬───────┘  │
+│         │                │                 │                 │          │
+│  ┌──────┴────────────────┴─────────────────┴─────────────────┴───────┐  │
+│  │  Overlays & Shared UI: WeekDrilldownDrawer, StudentCurveModal,    │  │
+│  │  SettingsModal (all using useDialogA11y), GuidedDemoOverlay       │  │
+│  └──────┬────────────────────────────────────────────────────┬───────┘  │
+│         │ (React.lazy + Suspense + ErrorBoundary)            │          │
+│  ┌──────▼───────────────────────┐                            │          │
+│  │  3D Scenes (three-vendor)    │                            │          │
+│  │  - SemesterSkyline3D         │                            │          │
+│  │  - StudentConstellation3D    │                            │          │
+│  │  - FacultyPreview3D          │                            │          │
+│  └──────────────────────────────┘                            │          │
+└──────────────────────────────────────────────────────────────┼──────────┘
+                                                               │
+┌──────────────────────────────────────────────────────────────▼──────────┐
+│                 State & Persistence Layer (Zustand v5)                  │
+│  src/store/useRadarStore.ts                                             │
+│   • Canonical state: tasks, logs, settings, activeRole, UI view modes   │
+│   • Derived cache: report, headlineMetrics, activeProposal              │
+│   • Sync selector: getActiveScheduleView(state)                         │
+│   • Snapshot hygiene: proposalApplied, lastAppliedUndoTasks             │
+│   • Versioned browser storage: localStorage["cwr_state_v1"]             │
+└──────────────────────────────────────────────────────────────┬──────────┘
+                                                               │
+┌──────────────────────────────────────────────────────────────▼──────────┐
+│          Pure TypeScript Engine (src/engine/ — zero React)              │
+│  config.ts · types.ts · prng.ts · dateUtils.ts · seed.ts                │
+│  spread.ts · calibration.ts · load.ts · metrics.ts                      │
+│  clash.ts · optimizer.ts · csv.ts · persistence.ts                      │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 3. Module Responsibilities
+
+### 3.1 Pure Engine (`src/engine/`)
+
+| Module | Responsibility | Key Exports / Limits |
+| :--- | :--- | :--- |
+| `types.ts` | Strict TypeScript domain interfaces (`Student`, `Course`, `Task`, `Settings`, `ActualLog`, `SemesterLoadReport`, `ClashCheckResult`, `FlattenResult`, `CsvImportResult`). | Zero `any` in core domain types. |
+| `config.ts` | Default caps (`6h/day`, `25h/week`, `±5d`), lead-up windows (`3/4/5/7/10d`), ramp exponent (`1.5`), Bayesian prior (`m = 3`), optimizer cap (`12` moves), default holidays, storage version (`cwr_state_v1`). | `DEPARTMENT_CONFIG`, `DEFAULT_SETTINGS`, `OPTIMIZER_CONFIG` |
+| `prng.ts` | Deterministic Mulberry32 generator and deterministic array shuffle. | Seed `20260501` |
+| `dateUtils.ts` | Strict UTC `YYYY-MM-DD` validation (rejects impossible dates such as `2026-02-30`), day addition/diff, weekend & holiday detection, semester week mapping (Monday–Sunday). | `isValidIsoDate`, `getValidCandidateDates`, `isWithinSemester` |
+| `seed.ts` | Generates deterministic **CSE Semester 5 — Autumn 2026** cohort: 60 students (`CSE-5A`, `CSE-5B`), 9 faculty, 12 courses (6 core, 3 dept electives, 3 open electives), 43 tasks (including 2 fixed university exams), and 3 initial actual-hour logs. | `generateSeedData` |
+| `spread.ts` | Distributes `effectiveHours` across the `N` calendar days ending on `dueDate` using `(i + 1)^1.5` weights normalized to `1.0`. | `computeRampWeights`, `spreadTaskLoad` |
+| `calibration.ts` | Computes empirical-Bayes shrinkage multiplier `k` per `(courseId, taskType)` pair clamped to `[0.5, 2.5]`, ignoring zero, negative, and non-finite logs. | `computeCalibrations`, `computeMedian`, `clampFactor` |
+| `load.ts` | Aggregates daily and weekly student loads, weekly percentiles (`min`, `median`, `P90`, `peak`), hidden elective crunch flags, and elective-combination cluster summaries using cached `O(1)` lookup maps (`comboByStudentId`). | `computeSemesterLoad` |
+| `clash.ts` | Live faculty clash check scored **symmetrically across a single unified week window** (union of draft task weeks and all candidate-reachable weeks) with 5-level lexicographic ranking. Elevates past due dates to `caution`. | `runClashCheck`, `compareCandidateScores` |
+| `optimizer.ts` | Deterministic greedy **Flatten Peaks** solver with flat `Float64Array` delta buffers for fast candidate scoring, exact re-sync after each accepted move, fixed-task immutability (`movable: false`), and per-step distinct moved task counts. | `flattenPeaks` |
+| `metrics.ts` | Computes headline KPIs directly from `SemesterLoadReport`. | `computeHeadlineMetrics` |
+| `csv.ts` | RFC 4180 CSV parser preserving exact 1-based physical starting line numbers across blank lines and multiline quoted fields; Zod row validation; advisory non-blocking warnings; downloadable template generator; spreadsheet formula-injection guard on export. | `importTasksFromCsv`, `exportTasksToCsv`, `generateCsvTemplate`, `MAX_CSV_ROWS = 2000` |
+| `persistence.ts` | Pure Zod validator for serialized `localStorage` payloads. Rejects corrupt versions, malformed dates, unknown `courseId`s, duplicate task IDs, or out-of-range settings; drops orphaned logs; resets invalid active demo account IDs to safe defaults. | `validatePersistedPayload`, `MAX_PERSISTED_TASKS = 2000`, `MAX_PERSISTED_LOGS = 10000` |
+
+### 3.2 Store & State Synchronization (`src/store/useRadarStore.ts`)
+
+- **Preview Synchronization (`getActiveScheduleView`):** When an HOD runs **Flatten Peaks** and views the unapplied *After* preview (`skylineReplayMode === 'after'` while `!proposalApplied`), `getActiveScheduleView(state)` returns the proposal's preview `report`, proposed `tasks`, and a descriptive `previewBanner`. Both `WeekDrilldownDrawer` and `StudentCurveModal` consume this selector in `src/App.tsx`, ensuring clicked towers and student curves always match the rendered 3D skyline instead of silently showing stale baseline data.
+- **Explicit Proposal Lifecycle (`proposalApplied` & `lastAppliedBeforeMovedCount`):** Tracking `proposalApplied` explicitly prevents repeat optimization runs from falsely displaying *"Applied to schedule"*. Applying a proposal stores the pre-apply `tasksMovedCount` so **Undo** restores the exact prior state.
+- **Undo Snapshot Hygiene:** Any manual schedule mutation (`publishTask`, `deleteTask`, `replaceAllTasks`) invalidates `lastAppliedUndoTasks`, ensuring clicking Undo after manually publishing new deadlines cannot silently discard the newly added work.
+- **Startup Corruption Recovery:** Hydrating `localStorage["cwr_state_v1"]` runs inside a `try/catch` guarded by `validatePersistedPayload()`. If stored data is malformed, tampered, or triggers an unexpected derivation error, the store clears the corrupt entry, boots cleanly into the deterministic seed dataset, and queues an explanatory warning toast.
+
+### 3.3 Presentation, Visualizations & Accessibility
+
+- **Explainable HOD Visuals:**
+  - `FlattenProposalPanel.tsx`: Before→After headline comparison, 16-week dual-bar delta strip with per-week `±Xh` deltas, monotonic stepwise overload reduction sparkline, per-move impact readouts, plain-language rationale, and collapsible preserved fixed milestones list.
+  - `WorkloadDistributionChart.tsx`: 16-week SVG spread chart (`Min → Median → P90 → Peak`, `Batch Avg` trendline, dashed cap line, optional before-flatten ghost peak markers, color-blind-safe shapes, keyboard/pointer week selection).
+  - `WorkloadTimelineView.tsx`: 16-week cross-course Gantt-style lead-up ramp timeline with tapered effort bars, course/type/lock/search filters, severity icons, overloaded week shading, and Edit shortcuts into the Faculty composer.
+- **Dialog Accessibility (`src/hooks/useDialogA11y.ts`):** Shared by `WeekDrilldownDrawer`, `StudentCurveModal`, and `SettingsModal`. Handles `Escape`-to-close, `document.body.style.overflow = 'hidden'` scroll locking, initial focus placement, `Tab` / `Shift+Tab` focus trap cycling, and restoring focus to the invoking trigger on close.
+- **Table & Chart Alignment:** `Heatmap2DView` uses native `<td>` cells (via `React.Fragment`) instead of nested grid divs for exact column alignment and exposes `aria-sort` on all 5 sortable headers. Weekly bar charts in `Heatmap2DView` and `StudentView` place guide lines and the dashed cap line inside the exact inner relative bar container so heights align mathematically to pixels, wrapped in horizontal-scroll containers (`min-w-[520px]` / `min-w-[600px]`) for narrow viewports.
+- **Color-Blind Safety:** Semantic hues (emerald `#10b981`, amber `#f59e0b`, rose `#f43f5e`, cyan `#22d3ee`) are always paired with icons, diagonal/cross-hatch CSS patterns (`.pattern-safe`, `.pattern-warn`, `.pattern-danger`), or explicit text labels.
+
+---
+
+## 4. Lazy-Loaded 3D Pipeline & Bundle Architecture
+
+`vite.config.ts` separates Three.js and React Three Fiber packages (`three`, `@react-three/*`, `three-stdlib`) into a dedicated `three-vendor` chunk via `build.rollupOptions.output.manualChunks`, and the three 3D viewports are imported dynamically with `React.lazy`:
+
+- `HodView.tsx` → lazy-loads `SemesterSkyline3D` and `StudentConstellation3D` with `SkylineViewportSkeleton` fallback.
+- `FacultyView.tsx` → lazy-loads `FacultyPreview3D` with a loading skeleton fallback.
+- Non-3D views (`StudentView`, `Heatmap2DView`, `DataCsvView`) do not load `three-vendor` unless a 3D viewport is mounted.
+
+Verified `npm run build` (`vite v8.4.1`) asset breakdown:
+
+| Output Chunk | Raw Size | Gzip Size | Load Timing |
+| :--- | ---: | ---: | :--- |
+| `dist/index.html` | 1.69 kB | 0.78 kB | Initial |
+| `dist/assets/index-*.css` | 75.46 kB | 12.64 kB | Initial |
+| `dist/assets/index-*.js` | 752.33 kB | 196.52 kB | Initial (React, store, engine, 2D views) |
+| `dist/assets/rolldown-runtime-*.js` | 0.77 kB | 0.44 kB | Lazy helper |
+| `dist/assets/sceneUtils-*.js` | 3.48 kB | 1.49 kB | Lazy (shared by 3D scenes) |
+| `dist/assets/FacultyPreview3D-*.js` | 8.67 kB | 2.89 kB | Lazy (Faculty workspace) |
+| `dist/assets/StudentConstellation3D-*.js` | 18.70 kB | 5.43 kB | Lazy (HOD Constellation tab) |
+| `dist/assets/SemesterSkyline3D-*.js` | 24.22 kB | 6.83 kB | Lazy (HOD Skyline tab) |
+| `dist/assets/three-vendor-*.js` | 1,081.94 kB | 291.30 kB | Lazy (Three.js + R3F + Drei) |
+
+**WebGL Safety Rules:**
+- Zero `backdrop-filter` / `backdrop-blur` composited over WebGL canvases.
+- `useWebGLStatus` detects missing WebGL contexts or software renderers and switches cleanly to the accessible 2D heatmap.
+- Each 3D canvas is wrapped in `ErrorBoundary` to prevent shader/context faults from crashing the application.
+
+---
+
+## 5. Privacy, Data Boundaries & Input Safeguards
+
+- **Synthetic Demo Accounts Only:** No real user authentication, credentials, passwords, or PII exist in the app. Role switching (`HOD Radar`, `Faculty`, `Student`) toggles among deterministic synthetic profiles generated from seed `20260501`.
+- **Local-Only Data Residency:** Schedule edits, student effort logs, and settings stay strictly inside the user's own browser (`localStorage["cwr_state_v1"]`). Zero analytics or telemetry calls leave the browser.
+- **Bounded Validation Against Oversized Inputs:** CSV uploads are capped at **1 MB** raw file size and **`2,000` data rows** (`MAX_CSV_ROWS`). Persisted storage payloads are bounded at **`2,000` tasks** and **`10,000` logs**.
+- **Safe Rendering & Spreadsheet Export:** React escapes all text bindings (`dangerouslySetInnerHTML` and `innerHTML` are never used). Exported CSV cells beginning with `=`, `+`, `-`, `@`, tab, or carriage return are prefixed with a leading single quote (`'`) to neutralize spreadsheet formula execution.
+- **No Browser Popup Abuse:** Native `window.alert` and `window.open` are avoided so the application behaves reliably inside embedded iframes and static hosting previews.

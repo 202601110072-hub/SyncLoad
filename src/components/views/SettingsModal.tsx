@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useRef } from 'react';
 import { ArrowRight, SlidersHorizontal, X } from 'lucide-react';
 import { useRadarStore } from '../../store/useRadarStore';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 
 export function SettingsModal() {
   const {
@@ -11,16 +12,24 @@ export function SettingsModal() {
     updateSettings,
     setReducedMotionOverride,
     setActiveRole,
+    showToast,
   } = useRadarStore();
 
-  useEffect(() => {
-    if (!settingsOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSettingsOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [settingsOpen, setSettingsOpen]);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const dirtyRef = useRef(false);
+
+  const handleClose = (notify: boolean) => {
+    setSettingsOpen(false);
+    if (notify && dirtyRef.current) {
+      showToast(
+        `Updated workload caps: ${settings.weeklyCapHours}h/wk · ${settings.dailyCapHours}h/day · ±${settings.moveWindowDays}d window.`,
+        'info',
+      );
+    }
+    dirtyRef.current = false;
+  };
+
+  useDialogA11y(settingsOpen, () => handleClose(false), panelRef);
 
   if (!settingsOpen) return null;
 
@@ -30,10 +39,12 @@ export function SettingsModal() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="quick-caps-title"
-      onClick={() => setSettingsOpen(false)}
+      onClick={() => handleClose(false)}
     >
       <div
-        className="cwr-enter w-full max-w-md rounded-2xl border border-slate-700/70 bg-[#040917] p-6 shadow-[inset_0_1px_0_rgba(248,250,252,0.07),0_28px_72px_-20px_rgba(2,6,23,0.95)]"
+        ref={panelRef}
+        tabIndex={-1}
+        className="cwr-enter w-full max-w-md rounded-2xl border border-slate-700/70 bg-[#040917] p-6 shadow-[inset_0_1px_0_rgba(248,250,252,0.07),0_28px_72px_-20px_rgba(2,6,23,0.95)] outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-slate-800/75 pb-4">
@@ -72,7 +83,10 @@ export function SettingsModal() {
               max={40}
               step={1}
               value={settings.weeklyCapHours}
-              onChange={(e) => updateSettings({ weeklyCapHours: Number(e.target.value) })}
+              onChange={(e) => {
+                dirtyRef.current = true;
+                updateSettings({ weeklyCapHours: Number(e.target.value) });
+              }}
               className="h-1.5 w-full cursor-pointer rounded-full bg-slate-800 accent-cyan-400"
             />
             <div className="flex justify-between font-mono text-[10px] text-slate-500">
@@ -95,7 +109,10 @@ export function SettingsModal() {
               max={10}
               step={0.5}
               value={settings.dailyCapHours}
-              onChange={(e) => updateSettings({ dailyCapHours: Number(e.target.value) })}
+              onChange={(e) => {
+                dirtyRef.current = true;
+                updateSettings({ dailyCapHours: Number(e.target.value) });
+              }}
               className="h-1.5 w-full cursor-pointer rounded-full bg-slate-800 accent-cyan-400"
             />
             <div className="flex justify-between font-mono text-[10px] text-slate-500">
@@ -118,7 +135,10 @@ export function SettingsModal() {
               max={10}
               step={1}
               value={settings.moveWindowDays}
-              onChange={(e) => updateSettings({ moveWindowDays: Number(e.target.value) })}
+              onChange={(e) => {
+                dirtyRef.current = true;
+                updateSettings({ moveWindowDays: Number(e.target.value) });
+              }}
               className="h-1.5 w-full cursor-pointer rounded-full bg-slate-800 accent-cyan-400"
             />
             <div className="flex justify-between font-mono text-[10px] text-slate-500">
@@ -153,7 +173,7 @@ export function SettingsModal() {
           </button>
           <button
             type="button"
-            onClick={() => setSettingsOpen(false)}
+            onClick={() => handleClose(true)}
             className="cwr-btn-primary min-h-[36px] rounded-xl px-4 py-1.5 font-semibold"
           >
             Done

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -30,8 +30,13 @@ import {
 } from '../../engine';
 import { useRadarStore } from '../../store/useRadarStore';
 import { ErrorBoundary } from '../ErrorBoundary';
-import { FacultyPreview3D } from '../scene/FacultyPreview3D';
 import { EmptyRadarState } from '../ui/StatePrimitives';
+
+const FacultyPreview3D = lazy(() =>
+  import('../scene/FacultyPreview3D').then((m) => ({
+    default: m.FacultyPreview3D,
+  })),
+);
 
 const TASK_TYPES: TaskType[] = ['assignment', 'labRecord', 'project', 'quiz', 'exam'];
 const EFFORT_PRESETS = [2, 4, 6, 8, 12];
@@ -588,7 +593,11 @@ export function FacultyView() {
                         ? `Clash Warning: ${clash.newlyCrossingCapCount} student${clash.newlyCrossingCapCount === 1 ? '' : 's'} would cross the ${settings.weeklyCapHours}h cap`
                         : `Overload Warning: ${clash.resultingStudentsOverCap} enrolled students above ${settings.weeklyCapHours}h cap`
                       : clash.severity === 'caution'
-                        ? `Near Cap: peak reaches ${clash.resultingPeakWeeklyLoad.toFixed(1)}h (cap ${settings.weeklyCapHours}h)`
+                        ? clash.resultingPeakWeeklyLoad >= settings.weeklyCapHours * 0.8
+                          ? `Near Cap: peak reaches ${clash.resultingPeakWeeklyLoad.toFixed(1)}h (cap ${settings.weeklyCapHours}h)`
+                          : clash.isPastDate
+                            ? `Past Reference Date: peak is ${clash.resultingPeakWeeklyLoad.toFixed(1)}h (review date)`
+                            : `Non-Teaching Day: selected date falls on a weekend or holiday`
                         : `Clear Window: zero students cross the ${settings.weeklyCapHours}h cap`}
                   </h2>
                   <p className="text-xs text-slate-300">
@@ -661,13 +670,26 @@ export function FacultyView() {
 
           {/* Live 3D Mini Skyline */}
           <ErrorBoundary title="Mini 3D preview error">
-            <FacultyPreview3D
-              baselineWeeks={baselineReport.weeks}
-              proposedWeeks={previewWeeks}
-              targetWeekIndex={previewWeekIndex}
-              weeklyCapHours={settings.weeklyCapHours}
-              isPreviewingAlternative={Boolean(facultyDraft.hoveredAltDate)}
-            />
+            <Suspense
+              fallback={
+                <div
+                  aria-hidden="true"
+                  className="flex h-48 w-full items-center justify-center rounded-xl border border-slate-800/80 bg-[#020617]"
+                >
+                  <span className="font-mono text-[11px] text-slate-500">
+                    Loading 3D clash preview...
+                  </span>
+                </div>
+              }
+            >
+              <FacultyPreview3D
+                baselineWeeks={baselineReport.weeks}
+                proposedWeeks={previewWeeks}
+                targetWeekIndex={previewWeekIndex}
+                weeklyCapHours={settings.weeklyCapHours}
+                isPreviewingAlternative={Boolean(facultyDraft.hoveredAltDate)}
+              />
+            </Suspense>
           </ErrorBoundary>
 
           {/* Ranked Top 3 Alternative Dates */}
@@ -705,8 +727,8 @@ export function FacultyView() {
               <div className="space-y-2">
                 {clash.topAlternatives.map((alt, idx) => {
                   const improves =
-                    alt.studentsOverCap < clash.resultingStudentsOverCap ||
-                    alt.peakWeeklyLoad < clash.resultingPeakWeeklyLoad - 0.05;
+                    alt.deltaStudentsOverCap < 0 ||
+                    alt.deltaPeakHours < -0.05;
                   const isHovered = facultyDraft.hoveredAltDate === alt.date;
                   return (
                     <div
@@ -744,7 +766,7 @@ export function FacultyView() {
                             className={`inline-flex items-center gap-1 font-semibold ${
                               alt.studentsOverCap === 0
                                 ? 'text-emerald-400'
-                                : alt.studentsOverCap < clash.resultingStudentsOverCap
+                                : alt.deltaStudentsOverCap < 0
                                   ? 'text-amber-300'
                                   : 'text-rose-400'
                             }`}

@@ -10,3 +10,4 @@ export * from './metrics';
 export * from './clash';
 export * from './optimizer';
 export * from './csv';
+export * from './persistence';

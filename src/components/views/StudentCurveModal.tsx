@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
-import { ArrowUpRight, X } from 'lucide-react';
+import { useRef } from 'react';
+import { ArrowUpRight, Eye, X } from 'lucide-react';
 import type { Course, Student, StudentLoadSummary } from '../../engine';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 
 interface StudentCurveModalProps {
   studentSummary: StudentLoadSummary | null;
@@ -8,6 +9,7 @@ interface StudentCurveModalProps {
   courses: Course[];
   weeklyCapHours: number;
   dailyCapHours: number;
+  previewBanner?: string | null;
   onClose: () => void;
   onOpenStudentView: (studentId: string) => void;
 }
@@ -18,17 +20,12 @@ export function StudentCurveModal({
   courses,
   weeklyCapHours,
   dailyCapHours,
+  previewBanner,
   onClose,
   onOpenStudentView,
 }: StudentCurveModalProps) {
-  useEffect(() => {
-    if (!studentSummary) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [studentSummary, onClose]);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogA11y(Boolean(studentSummary && rawStudent), onClose, panelRef);
 
   if (!studentSummary || !rawStudent) return null;
 
@@ -72,7 +69,9 @@ export function StudentCurveModal({
       onClick={onClose}
     >
       <div
-        className="cwr-enter w-full max-w-2xl rounded-2xl border border-slate-700/70 bg-[#040917] p-6 shadow-[inset_0_1px_0_rgba(248,250,252,0.07),0_28px_72px_-20px_rgba(2,6,23,0.95)]"
+        ref={panelRef}
+        tabIndex={-1}
+        className="cwr-enter w-full max-w-2xl rounded-2xl border border-slate-700/70 bg-[#040917] p-6 shadow-[inset_0_1px_0_rgba(248,250,252,0.07),0_28px_72px_-20px_rgba(2,6,23,0.95)] outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 border-b border-slate-800/75 pb-4">
@@ -96,6 +95,13 @@ export function StudentCurveModal({
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
+
+        {previewBanner && (
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-3.5 py-2 text-xs text-cyan-200">
+            <Eye className="h-3.5 w-3.5 shrink-0 text-cyan-400" aria-hidden="true" />
+            <span>{previewBanner}</span>
+          </div>
+        )}
 
         <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-xl border border-slate-800/80 bg-[#070e20] p-3">

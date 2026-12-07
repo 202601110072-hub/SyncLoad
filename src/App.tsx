@@ -8,7 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Role } from './engine';
-import { useRadarStore } from './store/useRadarStore';
+import { getActiveScheduleView, useRadarStore } from './store/useRadarStore';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HodView } from './components/views/HodView';
 import { FacultyView } from './components/views/FacultyView';
@@ -31,6 +31,9 @@ export default function App() {
     activeRole,
     report,
     tasks,
+    flattenProposal,
+    flattenPreviewMode,
+    proposalApplied,
     courses,
     students,
     settings,
@@ -51,8 +54,17 @@ export default function App() {
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
+  const activeView = getActiveScheduleView({
+    activeRole,
+    report,
+    tasks,
+    flattenProposal,
+    flattenPreviewMode,
+    proposalApplied,
+  });
+
   const selectedStudentSummary = selectedStudentModalId
-    ? report.students[selectedStudentModalId] ?? null
+    ? activeView.report.students[selectedStudentModalId] ?? null
     : null;
   const selectedRawStudent = selectedStudentModalId
     ? students.find((s) => s.id === selectedStudentModalId) ?? null
@@ -62,7 +74,7 @@ export default function App() {
     <div className="flex min-h-screen flex-col text-slate-200">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-cyan-400 focus:px-3.5 py-2 focus:text-xs focus:font-semibold focus:text-slate-950"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-cyan-400 focus:px-3.5 focus:py-2 focus:text-xs focus:font-semibold focus:text-slate-950"
       >
         Skip to main content
       </a>
@@ -239,10 +251,11 @@ export default function App() {
       {/* Interactive Drawers & Modals */}
       <WeekDrilldownDrawer
         weekIndex={selectedWeekIndex}
-        report={report}
-        tasks={tasks}
+        report={activeView.report}
+        tasks={activeView.tasks}
         courses={courses}
         weeklyCapHours={settings.weeklyCapHours}
+        previewBanner={activeView.previewBanner}
         onClose={() => setSelectedWeekIndex(null)}
         onEditTask={(task) => loadTaskIntoDraft(task)}
         onSelectStudent={(sid) => setSelectedStudentModalId(sid)}
@@ -254,6 +267,7 @@ export default function App() {
         courses={courses}
         weeklyCapHours={settings.weeklyCapHours}
         dailyCapHours={settings.dailyCapHours}
+        previewBanner={activeView.previewBanner}
         onClose={() => setSelectedStudentModalId(null)}
         onOpenStudentView={(sid) => {
           setActiveStudentId(sid);

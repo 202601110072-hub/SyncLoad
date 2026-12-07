@@ -12,8 +12,11 @@ import {
 } from 'lucide-react';
 import {
   CSV_HEADERS,
+  MAX_CSV_ROWS,
   TASK_TYPE_LABELS,
   exportTasksToCsv,
+  generateCsvTemplate,
+  getWeekIndex,
   importTasksFromCsv,
   isValidIsoDate,
   type CsvImportResult,
@@ -61,6 +64,20 @@ export function DataCsvView() {
     showToast(`Exported ${tasks.length} deadlines to CSV.`, 'success');
   };
 
+  const handleDownloadTemplate = () => {
+    const csv = generateCsvTemplate();
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'crunch-week-radar-template.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('Downloaded sample CSV template.', 'info');
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -77,18 +94,18 @@ export function DataCsvView() {
     reader.onload = () => {
       const text = typeof reader.result === 'string' ? reader.result : '';
       setCsvText(text);
-      setValidation(importTasksFromCsv(text, courses));
+      setValidation(importTasksFromCsv(text, courses, settings));
     };
     reader.readAsText(file);
     e.target.value = '';
   };
 
   const handleValidate = () => {
-    setValidation(importTasksFromCsv(csvText, courses));
+    setValidation(importTasksFromCsv(csvText, courses, settings));
   };
 
   const handleApplyImport = () => {
-    const res = importTasksFromCsv(csvText, courses);
+    const res = importTasksFromCsv(csvText, courses, settings);
     setValidation(res);
     if (!res.ok) return;
     replaceAllTasks(res.tasks);
@@ -109,13 +126,37 @@ export function DataCsvView() {
       holidays: [...settings.holidays, trimmed].sort(),
     });
     setNewHoliday('');
+    showToast(`Added campus holiday ${trimmed}. Optimizer will skip this date.`, 'success');
   };
 
   const handleRemoveHoliday = (iso: string) => {
     updateSettings({
       holidays: settings.holidays.filter((h) => h !== iso),
     });
+    showToast(`Removed campus holiday ${iso}.`, 'info');
   };
+
+  const importSummary =
+    validation?.ok && validation.tasks.length > 0
+      ? (() => {
+          const courseSet = new Set(validation.tasks.map((t) => t.courseId));
+          const fixedCount = validation.tasks.filter((t) => !t.movable).length;
+          const totalEffort = validation.tasks.reduce((a, t) => a + t.effortHours, 0);
+          const wkNums = validation.tasks
+            .map((t) => getWeekIndex(t.dueDate, settings.semesterStartDate))
+            .filter((w) => w >= 1 && w <= settings.totalWeeks);
+          const minWk = wkNums.length > 0 ? Math.min(...wkNums) : null;
+          const maxWk = wkNums.length > 0 ? Math.max(...wkNums) : null;
+          return {
+            coursesCount: courseSet.size,
+            fixedCount,
+            movableCount: validation.tasks.length - fixedCount,
+            totalEffort,
+            weekSpan:
+              minWk !== null && maxWk !== null ? `W${minWk}–W${maxWk}` : 'Outside term',
+          };
+        })()
+      : null;
 
   return (
     <div className="space-y-7">
@@ -165,11 +206,20 @@ export function DataCsvView() {
                   <span className="font-mono text-slate-300">
                     {CSV_HEADERS.slice(0, 7).join(', ')}
                   </span>{' '}
-                  · Optional: <span className="font-mono text-slate-300">lockedReason</span>
+                  · Optional: <span className="font-mono text-slate-300">lockedReason</span> · Max{' '}
+                  <span className="font-mono text-slate-300">{MAX_CSV_ROWS.toLocaleString()}</span> rows (1 MB)
                 </p>
               </div>
             </div>
-            <div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadTemplate}
+                className="cwr-btn-secondary inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium"
+              >
+                <Download className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                Template
+              </button>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -195,7 +245,7 @@ export function DataCsvView() {
               onClick={() => {
                 const current = exportTasksToCsv(tasks);
                 setCsvText(current);
-                setValidation(importTasksFromCsv(current, courses));
+                setValidation(importTasksFromCsv(current, courses, settings));
               }}
               className="font-medium text-cyan-400 underline-offset-4 transition-colors hover:text-cyan-300 hover:underline"
             >
@@ -206,7 +256,7 @@ export function DataCsvView() {
               type="button"
               onClick={() => {
                 setCsvText(SAMPLE_BAD_CSV);
-                setValidation(importTasksFromCsv(SAMPLE_BAD_CSV, courses));
+                setValidation(importTasksFromCsv(SAMPLE_BAD_CSV, courses, settings));
               }}
               className="font-medium text-amber-300 underline-offset-4 transition-colors hover:text-amber-200 hover:underline"
             >
@@ -256,9 +306,33 @@ export function DataCsvView() {
               }`}
             >
               {validation.ok ? (
-                <div className="flex items-center gap-2 font-semibold text-emerald-300">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  Validated {validation.tasks.length} tasks with zero errors. Ready to import.
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 font-semibold text-emerald-300">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    Validated {validation.tasks.length} tasks with zero errors. Ready to import.
+                  </div>
+                  {importSummary && (
+                    <dl className="grid grid-cols-2 gap-2 rounded-lg border border-emerald-500/20 bg-[#020617]/60 p-2.5 font-mono text-[11px] tabular-nums sm:grid-cols-4">
+                      <div>
+                        <dt className="text-[10px] text-slate-400">Courses</dt>
+                        <dd className="text-slate-100">{importSummary.coursesCount}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10px] text-slate-400">Movable / Fixed</dt>
+                        <dd className="text-slate-100">
+                          {importSummary.movableCount} / {importSummary.fixedCount}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10px] text-slate-400">Total Effort</dt>
+                        <dd className="text-slate-100">{importSummary.totalEffort.toFixed(1)}h</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10px] text-slate-400">Week Span</dt>
+                        <dd className="text-slate-100">{importSummary.weekSpan}</dd>
+                      </div>
+                    </dl>
+                  )}
                 </div>
               ) : (
                 <div>
@@ -270,7 +344,7 @@ export function DataCsvView() {
                   <ul className="mt-2.5 max-h-44 space-y-1.5 overflow-y-auto rounded-lg border border-rose-500/20 bg-[#020617]/70 p-3 font-mono text-[11px] text-rose-200">
                     {validation.errors.map((err, idx) => (
                       <li key={idx}>
-                        <span className="text-rose-400">Row {err.row}</span>
+                        <span className="text-rose-400">Line {err.row}</span>
                         {err.field ? ` [${err.field}]` : ''}: {err.message}
                       </li>
                     ))}
@@ -278,7 +352,7 @@ export function DataCsvView() {
                 </div>
               )}
               {validation.warnings.length > 0 && (
-                <ul className="mt-2.5 space-y-1 text-[11px] text-amber-200">
+                <ul className="mt-2.5 max-h-36 space-y-1 overflow-y-auto text-[11px] text-amber-200">
                   {validation.warnings.map((w, idx) => (
                     <li key={idx} className="flex items-start gap-1.5">
                       <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-400" aria-hidden="true" />

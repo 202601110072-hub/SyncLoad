@@ -388,7 +388,6 @@ export function flattenPeaks(
             );
 
             if (compareObjectives(nextObj, currentObj) >= 0) continue;
-            if (nextObj.studentWeeksOverCap > currentObj.studentWeeksOverCap) continue;
 
             const dist = Math.abs(diffDays(cand.date, task.dueDate));
             if (best === null) {
@@ -431,22 +430,6 @@ export function flattenPeaks(
     const chosen = pickBestForStep();
     if (chosen === null) break;
 
-    // Commit chosen move permanently into typed arrays
-    const oldSlots = currentSlotsByTask.get(chosen.task.id) ?? [];
-    const enrolled = enrolledByCourse.get(chosen.task.courseId) ?? [];
-    for (let i = 0; i < enrolled.length; i++) {
-      const s = enrolled[i];
-      const dBase = s * totalDays;
-      const wBase = s * totalWeeks;
-      for (let j = 0; j < oldSlots.length; j++) {
-        dayLoads[dBase + oldSlots[j].dayIdx] -= oldSlots[j].hours;
-        weekLoads[wBase + oldSlots[j].weekIdx] -= oldSlots[j].hours;
-      }
-      for (let j = 0; j < chosen.toSlots.length; j++) {
-        dayLoads[dBase + chosen.toSlots[j].dayIdx] += chosen.toSlots[j].hours;
-        weekLoads[wBase + chosen.toSlots[j].weekIdx] += chosen.toSlots[j].hours;
-      }
-    }
     currentSlotsByTask.set(chosen.task.id, chosen.toSlots);
 
     const nextTasks = currentTasks.map((t) =>
@@ -459,7 +442,26 @@ export function flattenPeaks(
       logs,
       settings,
     );
-    const nextMetrics = computeHeadlineMetrics(nextReport, step);
+
+    // Re-sync typed load arrays from the exact committed report to eliminate any
+    // accumulated IEEE-754 drift across tentative add/subtract evaluations.
+    for (let s = 0; s < studentCount; s++) {
+      const summary = nextReport.studentList[s];
+      const dBase = s * totalDays;
+      const wBase = s * totalWeeks;
+      for (let w = 0; w < totalWeeks; w++) {
+        const sw = summary.weeks[w];
+        weekLoads[wBase + w] = sw.hours;
+        for (let d = 0; d < 7; d++) {
+          dayLoads[dBase + w * 7 + d] = sw.days[d].hours;
+        }
+      }
+    }
+
+    const stepDistinctMoved = nextTasks.filter(
+      (t) => t.dueDate !== originalDueByTask.get(t.id),
+    ).length;
+    const nextMetrics = computeHeadlineMetrics(nextReport, stepDistinctMoved);
 
     const course = courseById.get(chosen.task.courseId);
     const fromWeek = getWeekIndex(chosen.task.dueDate, settings.semesterStartDate);

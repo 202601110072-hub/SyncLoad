@@ -6,6 +6,7 @@ import {
   computeSemesterLoad,
   flattenPeaks,
   generateSeedData,
+  validatePersistedPayload,
 } from '../engine';
 import type {
   ActualLog,
@@ -76,9 +77,11 @@ export interface RadarState {
   // Snapshot before Flatten Peaks for animation & undo
   flattenProposal: FlattenResult | null;
   flattenPreviewMode: 'current' | 'before' | 'after';
+  proposalApplied: boolean;
   flattenAnimTrigger: number; // increments when Flatten animation starts
   lastAppliedUndoTasks: Task[] | null;
   lastAppliedBeforeMetrics: HeadlineMetrics | null;
+  lastAppliedBeforeMovedCount: number;
 
   // UI & navigation state
   activeRole: Role;
@@ -160,19 +163,40 @@ function defaultDraft(semesterStartDate: string, courseId: string = 'CS302'): Fa
   };
 }
 
-function safeLoadPersisted(): Partial<PersistedPayload> | null {
-  if (typeof window === 'undefined') return null;
+const catalogIds = {
+  courseIds: new Set(seed.courses.map((c) => c.id)),
+  facultyIds: new Set(seed.faculty.map((f) => f.id)),
+  studentIds: new Set(seed.students.map((s) => s.id)),
+  defaultFacultyId: 'FAC-2',
+  defaultStudentId: 'STU-01',
+};
+
+function safeLoadPersisted(): {
+  payload: PersistedPayload | null;
+  recovered: boolean;
+} {
+  if (typeof window === 'undefined') return { payload: null, recovered: false };
   try {
     const raw = window.localStorage.getItem(STORAGE_VERSION);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PersistedPayload>;
-    if (parsed.version !== STORAGE_VERSION) return null;
-    if (!Array.isArray(parsed.tasks) || !Array.isArray(parsed.logs) || !parsed.settings) {
-      return null;
+    if (!raw) return { payload: null, recovered: false };
+    const parsed: unknown = JSON.parse(raw);
+    const validated = validatePersistedPayload(parsed, catalogIds);
+    if (!validated) {
+      try {
+        window.localStorage.removeItem(STORAGE_VERSION);
+      } catch {
+        // Ignore removal errors
+      }
+      return { payload: null, recovered: true };
     }
-    return parsed;
+    return { payload: validated, recovered: false };
   } catch {
-    return null;
+    try {
+      window.localStorage.removeItem(STORAGE_VERSION);
+    } catch {
+      // Ignore removal errors
+    }
+    return { payload: null, recovered: true };
   }
 }
 
@@ -222,27 +246,83 @@ function computeDerived(
   return { report, metrics };
 }
 
-const persisted = safeLoadPersisted();
-const initialTasks = persisted?.tasks ?? seed.tasks;
-const initialLogs = persisted?.logs ?? seed.logs;
-const initialSettings: Settings = {
+const loadResult = safeLoadPersisted();
+let persisted = loadResult.payload;
+let storageRecovered = loadResult.recovered;
+
+let initialTasks = persisted?.tasks ?? seed.tasks;
+let initialLogs = persisted?.logs ?? seed.logs;
+let initialSettings: Settings = persisted?.settings ?? {
   ...seed.settings,
-  ...(persisted?.settings ?? {}),
-  holidays: persisted?.settings?.holidays ?? [...seed.settings.holidays],
-  leadDays: {
-    ...seed.settings.leadDays,
-    ...(persisted?.settings?.leadDays ?? {}),
-  },
+  holidays: [...seed.settings.holidays],
+  leadDays: { ...seed.settings.leadDays },
 };
-const initialMoved = persisted?.tasksMovedCount ?? 0;
-const initialDerived = computeDerived(
-  initialTasks,
-  initialLogs,
-  initialSettings,
-  initialMoved,
-);
+let initialMoved = persisted?.tasksMovedCount ?? 0;
+
+let initialDerived: ReturnType<typeof computeDerived>;
+try {
+  initialDerived = computeDerived(
+    initialTasks,
+    initialLogs,
+    initialSettings,
+    initialMoved,
+  );
+} catch {
+  // Belt-and-suspenders guard so corrupted storage never crashes startup
+  persisted = null;
+  storageRecovered = true;
+  initialTasks = seed.tasks;
+  initialLogs = seed.logs;
+  initialSettings = {
+    ...seed.settings,
+    holidays: [...seed.settings.holidays],
+    leadDays: { ...seed.settings.leadDays },
+  };
+  initialMoved = 0;
+  initialDerived = computeDerived(
+    initialTasks,
+    initialLogs,
+    initialSettings,
+    initialMoved,
+  );
+}
 
 let toastSeq = 1;
+
+/**
+ * Returns the report and task list matching what is currently displayed in the HOD view
+ * (so drilldown drawers and student modals always stay in sync during proposal previews).
+ */
+export function getActiveScheduleView(state: Pick<
+  RadarState,
+  'activeRole' | 'report' | 'tasks' | 'flattenProposal' | 'flattenPreviewMode' | 'proposalApplied'
+>): {
+  report: SemesterLoadReport;
+  tasks: Task[];
+  previewBanner: string | null;
+} {
+  if (state.activeRole === 'hod' && state.flattenProposal && state.flattenProposal.improved) {
+    if (state.flattenPreviewMode === 'before') {
+      return {
+        report: state.flattenProposal.beforeReport,
+        tasks: state.flattenProposal.beforeTasks,
+        previewBanner: 'Viewing Before-Flatten baseline snapshot',
+      };
+    }
+    if (state.flattenPreviewMode === 'after' && !state.proposalApplied) {
+      return {
+        report: state.flattenProposal.afterReport,
+        tasks: state.flattenProposal.afterTasks,
+        previewBanner: 'Previewing unapplied Flatten Peaks proposal',
+      };
+    }
+  }
+  return {
+    report: state.report,
+    tasks: state.tasks,
+    previewBanner: null,
+  };
+}
 
 export const useRadarStore = create<RadarState>((set, get) => {
   const persistCurrent = () => {
@@ -276,9 +356,11 @@ export const useRadarStore = create<RadarState>((set, get) => {
 
     flattenProposal: null,
     flattenPreviewMode: 'current',
+    proposalApplied: false,
     flattenAnimTrigger: 0,
     lastAppliedUndoTasks: null,
     lastAppliedBeforeMetrics: null,
+    lastAppliedBeforeMovedCount: 0,
 
     activeRole: persisted?.activeRole ?? 'hod',
     activeFacultyId: persisted?.activeFacultyId ?? 'FAC-2', // Dr. Priya Nair (Operating Systems)
@@ -297,7 +379,13 @@ export const useRadarStore = create<RadarState>((set, get) => {
     demoStep: 0,
     demoPlaying: false,
 
-    toast: null,
+    toast: storageRecovered
+      ? {
+          id: ++toastSeq,
+          tone: 'warning',
+          text: 'Saved browser data was corrupted and safely reset to the seeded semester baseline.',
+        }
+      : null,
 
     setActiveRole: (role) => {
       set({ activeRole: role });
@@ -411,6 +499,10 @@ export const useRadarStore = create<RadarState>((set, get) => {
         ...derived,
         flattenProposal: null,
         flattenPreviewMode: 'current',
+        proposalApplied: false,
+        lastAppliedUndoTasks: null,
+        lastAppliedBeforeMetrics: null,
+        lastAppliedBeforeMovedCount: 0,
         facultyDraft: defaultDraft(s.settings.semesterStartDate, nextTask.courseId),
       });
       persistCurrent();
@@ -435,6 +527,10 @@ export const useRadarStore = create<RadarState>((set, get) => {
         ...derived,
         flattenProposal: null,
         flattenPreviewMode: 'current',
+        proposalApplied: false,
+        lastAppliedUndoTasks: null,
+        lastAppliedBeforeMetrics: null,
+        lastAppliedBeforeMovedCount: 0,
       });
       persistCurrent();
       get().showToast(`Removed "${target.title}".`, 'info');
@@ -452,8 +548,10 @@ export const useRadarStore = create<RadarState>((set, get) => {
         ...derived,
         flattenProposal: null,
         flattenPreviewMode: 'current',
+        proposalApplied: false,
         lastAppliedUndoTasks: null,
         lastAppliedBeforeMetrics: null,
+        lastAppliedBeforeMovedCount: 0,
       });
       persistCurrent();
     },
@@ -480,6 +578,7 @@ export const useRadarStore = create<RadarState>((set, get) => {
         ...derived,
         flattenProposal: null,
         flattenPreviewMode: 'current',
+        proposalApplied: false,
       });
       persistCurrent();
     },
@@ -505,6 +604,7 @@ export const useRadarStore = create<RadarState>((set, get) => {
         ...derived,
         flattenProposal: null,
         flattenPreviewMode: 'current',
+        proposalApplied: false,
       });
       persistCurrent();
     },
@@ -523,6 +623,7 @@ export const useRadarStore = create<RadarState>((set, get) => {
         set({
           flattenProposal: result,
           flattenPreviewMode: 'current',
+          proposalApplied: false,
         });
         get().showToast(
           'Schedule is already optimal within the current move window.',
@@ -540,17 +641,27 @@ export const useRadarStore = create<RadarState>((set, get) => {
           tasksMovedCount: nextMoved,
           flattenProposal: result,
           flattenPreviewMode: 'after',
+          proposalApplied: true,
           flattenAnimTrigger: prev.flattenAnimTrigger + 1,
           lastAppliedUndoTasks: result.beforeTasks,
           lastAppliedBeforeMetrics: result.beforeMetrics,
+          lastAppliedBeforeMovedCount: s.tasksMovedCount,
         }));
         persistCurrent();
       } else {
         set((prev) => ({
           flattenProposal: result,
           flattenPreviewMode: 'after',
+          proposalApplied: false,
           flattenAnimTrigger: prev.flattenAnimTrigger + 1,
         }));
+        const swSaved =
+          result.beforeMetrics.studentWeeksOverCap -
+          result.afterMetrics.studentWeeksOverCap;
+        get().showToast(
+          `Proposed ${result.moves.length} move${result.moves.length === 1 ? '' : 's'} (−${swSaved} overloaded student-wk${swSaved === 1 ? '' : 's'}). Review and click Apply to commit.`,
+          'info',
+        );
       }
 
       return result;
@@ -565,7 +676,7 @@ export const useRadarStore = create<RadarState>((set, get) => {
     applyFlattenProposal: () => {
       const s = get();
       const prop = s.flattenProposal;
-      if (!prop || !prop.improved) return;
+      if (!prop || !prop.improved || s.proposalApplied) return;
       const nextMoved = s.tasksMovedCount + prop.afterMetrics.tasksMoved;
       set({
         tasks: prop.afterTasks,
@@ -574,7 +685,9 @@ export const useRadarStore = create<RadarState>((set, get) => {
         tasksMovedCount: nextMoved,
         lastAppliedUndoTasks: prop.beforeTasks,
         lastAppliedBeforeMetrics: prop.beforeMetrics,
+        lastAppliedBeforeMovedCount: s.tasksMovedCount,
         flattenPreviewMode: 'after',
+        proposalApplied: true,
       });
       persistCurrent();
       get().showToast(
@@ -587,26 +700,30 @@ export const useRadarStore = create<RadarState>((set, get) => {
       set({
         flattenProposal: null,
         flattenPreviewMode: 'current',
+        proposalApplied: false,
       }),
 
     undoLastFlatten: () => {
       const s = get();
       if (!s.lastAppliedUndoTasks) return;
+      const restoredMoved = s.lastAppliedBeforeMovedCount;
       const derived = computeDerived(
         s.lastAppliedUndoTasks,
         s.logs,
         s.settings,
-        0,
+        restoredMoved,
       );
       set((prev) => ({
         tasks: s.lastAppliedUndoTasks!,
-        tasksMovedCount: 0,
+        tasksMovedCount: restoredMoved,
         ...derived,
         flattenProposal: null,
         flattenPreviewMode: 'current',
+        proposalApplied: false,
         flattenAnimTrigger: prev.flattenAnimTrigger + 1,
         lastAppliedUndoTasks: null,
         lastAppliedBeforeMetrics: null,
+        lastAppliedBeforeMovedCount: 0,
       }));
       persistCurrent();
       get().showToast('Restored deadlines prior to Flatten Peaks.', 'info');
@@ -652,9 +769,11 @@ export const useRadarStore = create<RadarState>((set, get) => {
         ...derived,
         flattenProposal: null,
         flattenPreviewMode: 'current',
+        proposalApplied: false,
         flattenAnimTrigger: prev.flattenAnimTrigger + 1,
         lastAppliedUndoTasks: null,
         lastAppliedBeforeMetrics: null,
+        lastAppliedBeforeMovedCount: 0,
         selectedWeekIndex: null,
         selectedStudentModalId: null,
         activeFacultyId: 'FAC-2',

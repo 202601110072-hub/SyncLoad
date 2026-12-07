@@ -191,11 +191,22 @@ export function runClashCheck(
     (sid) => !baseEval.overStudents.has(sid),
   );
 
-  // Score every valid alternative date across the full union of its own affected weeks + original affected weeks
-  // so shifting load doesn't look artificially good while hiding a spike in the destination week.
+  // Score every valid alternative date across a single symmetric evaluation window
+  // (union of original affected weeks and all candidate-reachable weeks) so left and right
+  // shifts are compared fairly on identical week sets and deltas are strictly apples-to-apples.
   const candidates = getValidCandidateDates(draftTask.dueDate, settings, false);
-  const scored: CandidateDateScore[] = candidates.map((cand) => {
+  const unifiedWeekSet = new Set<number>(affectedWeekIndices);
+  const candidateMeta = candidates.map((cand) => {
     const movedTask: Task = { ...draftTask, dueDate: cand.date };
+    const candWeeks = getAffectedWeeks(movedTask, settings);
+    for (const wk of candWeeks) unifiedWeekSet.add(wk);
+    return { cand, movedTask };
+  });
+  const unifiedWeeks = Array.from(unifiedWeekSet).sort((a, b) => a - b);
+  const baseUnified = evalWindow(baselineReport, unifiedWeeks);
+  const propUnified = evalWindow(proposedReport, unifiedWeeks);
+
+  const scored: CandidateDateScore[] = candidateMeta.map(({ cand, movedTask }) => {
     const candTasks = upsertTask(baselineTasks, movedTask);
     const candReport = computeSemesterLoad(
       students,
@@ -205,25 +216,12 @@ export function runClashCheck(
       settings,
     );
 
-    const candWeeks = getAffectedWeeks(movedTask, settings);
-    const unionWeeks = Array.from(
-      new Set([...affectedWeekIndices, ...candWeeks]),
-    ).sort((a, b) => a - b);
+    const candProp = evalWindow(candReport, unifiedWeeks);
 
-    const candBase = evalWindow(baselineReport, unionWeeks);
-    const candProp = evalWindow(candReport, unionWeeks);
-
-    // Count student-weeks over cap on enrolled students across the union window
-    let studentWeeksOver = 0;
     let newlyCrossing = 0;
     for (const sid of affectedSet) {
-      if (candProp.overStudents.has(sid) && !candBase.overStudents.has(sid)) {
+      if (candProp.overStudents.has(sid) && !baseUnified.overStudents.has(sid)) {
         newlyCrossing++;
-      }
-      for (const wk of unionWeeks) {
-        if (candReport.students[sid]?.weeks[wk - 1]?.overWeeklyCap) {
-          studentWeeksOver++;
-        }
       }
     }
 
@@ -238,9 +236,9 @@ export function runClashCheck(
       studentsOverCap: candProp.overStudents.size,
       newlyCrossingCap: newlyCrossing,
       peakWeeklyLoad: round2(candProp.peak),
-      totalExcessHours: round2(candProp.totalExcess + studentWeeksOver * 0),
-      deltaStudentsOverCap: candProp.overStudents.size - propEval.overStudents.size,
-      deltaPeakHours: round2(candProp.peak - propEval.peak),
+      totalExcessHours: round2(candProp.totalExcess),
+      deltaStudentsOverCap: candProp.overStudents.size - propUnified.overStudents.size,
+      deltaPeakHours: round2(candProp.peak - propUnified.peak),
       label: `${formatWeekdayShort(cand.date)}, ${formatShortDate(cand.date)} (Wk ${candWeekIdx}, ${sign})`,
     };
   });
@@ -255,7 +253,7 @@ export function runClashCheck(
   const severity: ClashCheckResult['severity'] =
     propEval.overStudents.size > 0
       ? 'overload'
-      : propEval.peak >= settings.weeklyCapHours * 0.8 || weekendOrHoliday
+      : propEval.peak >= settings.weeklyCapHours * 0.8 || weekendOrHoliday || pastDate
         ? 'caution'
         : 'safe';
 

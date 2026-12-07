@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -69,12 +69,30 @@ export function Heatmap2DView({
     }
   };
 
+  const studentById = useMemo(
+    () => new Map(students.map((s) => [s.studentId, s])),
+    [students],
+  );
+
+  const membersByCombo = useMemo(() => {
+    const map = new Map<string, StudentLoadSummary[]>();
+    for (const s of students) {
+      let arr = map.get(s.electiveComboKey);
+      if (!arr) {
+        arr = [];
+        map.set(s.electiveComboKey, arr);
+      }
+      arr.push(s);
+    }
+    return map;
+  }, [students]);
+
   const clusterWeekPeak = useMemo(() => {
     const map = new Map<string, number[]>();
     for (const cl of clusters) {
       const arr = new Array<number>(weeks.length).fill(0);
       for (const sid of cl.studentIds) {
-        const st = students.find((s) => s.studentId === sid);
+        const st = studentById.get(sid);
         if (!st) continue;
         for (let w = 0; w < weeks.length; w++) {
           const hrs = st.weeks[w]?.hours ?? 0;
@@ -84,7 +102,7 @@ export function Heatmap2DView({
       map.set(cl.comboKey, arr);
     }
     return map;
-  }, [clusters, students, weeks.length]);
+  }, [clusters, studentById, weeks.length]);
 
   if (mode === 'constellation') {
     return (
@@ -118,10 +136,10 @@ export function Heatmap2DView({
           <table className="w-full min-w-[840px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-800/80 text-[11px] text-slate-400">
-                <th className="py-2.5 pr-3 font-medium">Elective Combination</th>
-                <th className="px-2 py-2.5 text-right font-medium">Size</th>
+                <th className="min-w-[210px] py-2.5 pr-3 font-medium">Elective Combination</th>
+                <th className="w-12 px-2 py-2.5 text-right font-medium">Size</th>
                 {weeks.map((w) => (
-                  <th key={w.weekIndex} className="px-1 py-2.5 text-center font-mono font-medium">
+                  <th key={w.weekIndex} className="w-10 px-0.5 py-2.5 text-center font-mono font-medium">
                     <button
                       type="button"
                       onClick={() => onSelectWeek(w.weekIndex)}
@@ -137,15 +155,15 @@ export function Heatmap2DView({
               {clusters.map((cl) => {
                 const rowVals = clusterWeekPeak.get(cl.comboKey) ?? [];
                 const isOpen = expandedCombo === cl.comboKey;
-                const members = students.filter((s) => s.electiveComboKey === cl.comboKey);
+                const members = membersByCombo.get(cl.comboKey) ?? [];
                 return (
-                  <tr key={cl.comboKey}>
-                    <td colSpan={2 + weeks.length} className="p-0">
-                      <div className="grid grid-cols-[minmax(196px,2.6fr)_56px_repeat(16,minmax(36px,1fr))] items-center">
+                  <Fragment key={cl.comboKey}>
+                    <tr className="transition-colors hover:bg-slate-800/25">
+                      <td className="py-1.5 pr-3">
                         <button
                           type="button"
                           onClick={() => setExpandedCombo(isOpen ? null : cl.comboKey)}
-                          className="flex items-center gap-2 px-1 py-3 text-left transition-colors hover:text-cyan-300"
+                          className="flex w-full items-center gap-2 py-1.5 text-left transition-colors hover:text-cyan-300"
                           aria-expanded={isOpen}
                         >
                           {cl.isHiddenRiskGroup ? (
@@ -155,34 +173,37 @@ export function Heatmap2DView({
                           )}
                           <span className="truncate font-medium text-slate-200">{cl.label}</span>
                         </button>
-                        <div className="px-2 text-right font-mono tabular-nums text-slate-400">
-                          {cl.studentCount}
-                        </div>
-                        {rowVals.map((val, wIdx) => {
-                          const over = val > weeklyCapHours + 1e-4;
-                          const warn = !over && val >= weeklyCapHours * 0.8;
-                          const pattern = over
-                            ? 'pattern-danger border-rose-500/55 text-rose-100 font-semibold'
-                            : warn
-                              ? 'pattern-warn border-amber-500/45 text-amber-100'
-                              : val > 0.2
-                                ? 'pattern-safe border-emerald-500/25 text-slate-200'
-                                : 'bg-[#040917] border-slate-800/60 text-slate-600';
-                          return (
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-400">
+                        {cl.studentCount}
+                      </td>
+                      {rowVals.map((val, wIdx) => {
+                        const over = val > weeklyCapHours + 1e-4;
+                        const warn = !over && val >= weeklyCapHours * 0.8;
+                        const pattern = over
+                          ? 'pattern-danger border-rose-500/55 text-rose-100 font-semibold'
+                          : warn
+                            ? 'pattern-warn border-amber-500/45 text-amber-100'
+                            : val > 0.2
+                              ? 'pattern-safe border-emerald-500/25 text-slate-200'
+                              : 'bg-[#040917] border-slate-800/60 text-slate-600';
+                        return (
+                          <td key={wIdx} className="p-0.5 text-center">
                             <button
-                              key={wIdx}
                               type="button"
                               onClick={() => onSelectWeek(wIdx + 1)}
-                              className={`m-0.5 rounded-md border py-1.5 text-center font-mono text-[11px] tabular-nums transition-all duration-150 hover:border-cyan-400 ${pattern}`}
+                              className={`w-full rounded-md border py-1.5 text-center font-mono text-[11px] tabular-nums transition-all duration-150 hover:border-cyan-400 ${pattern}`}
                               title={`${cl.label} · Week ${wIdx + 1}: ${val.toFixed(1)}h peak`}
                             >
                               {val > 0.1 ? Math.round(val) : '·'}
                             </button>
-                          );
-                        })}
-                      </div>
-                      {isOpen && (
-                        <div className="border-t border-slate-800/60 bg-[#040917] px-4 py-3">
+                          </td>
+                        );
+                      })}
+                    </tr>
+                    {isOpen && (
+                      <tr>
+                        <td colSpan={2 + weeks.length} className="bg-[#040917] px-4 py-3">
                           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
                             <span className="text-slate-400">Enrolled students:</span>
                             {members.map((m) => (
@@ -203,10 +224,10 @@ export function Heatmap2DView({
                               </button>
                             ))}
                           </div>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -273,89 +294,122 @@ export function Heatmap2DView({
         </div>
       </div>
 
-      {/* 16-week pattern-coded bar chart */}
-      <div className="relative h-64 w-full rounded-xl border border-slate-800/80 bg-[#020617] px-4 pt-8 pb-9">
-        {metricMode !== 'overloaded' && (
-          <div
-            className="pointer-events-none absolute inset-x-4 z-10 border-t border-dashed border-rose-400/75"
-            style={{ bottom: `calc(2.25rem + ${capLinePercent}% * 0.78)` }}
-          >
-            <span className="absolute -top-4.5 right-0 font-mono text-[10px] font-medium text-rose-300">
-              {weeklyCapHours}h weekly cap
-            </span>
-          </div>
-        )}
+      {/* 16-week pattern-coded bar chart (scrollable on narrow mobile viewports) */}
+      <div className="overflow-x-auto rounded-xl border border-slate-800/80 bg-[#020617]">
+        <div className="min-w-[520px] px-4 pt-7 pb-4">
+          <div className="relative h-44">
+            {/* Subtle percentage guides inside exact bar frame */}
+            {[25, 50, 75].map((line) => (
+              <div
+                key={line}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 border-t border-slate-800/40"
+                style={{ bottom: `${line}%` }}
+              />
+            ))}
 
-        <div className="grid h-full grid-cols-16 items-end gap-1.5 sm:gap-2.5">
-          {weeks.map((w, i) => {
-            const val =
-              metricMode === 'peak'
-                ? w.peakStudentHours
-                : metricMode === 'average'
-                  ? w.batchAvgHours
-                  : w.studentsOverCap;
-            const beforeVal = beforeWeeks
-              ? metricMode === 'peak'
-                ? beforeWeeks[i].peakStudentHours
-                : metricMode === 'average'
-                  ? beforeWeeks[i].batchAvgHours
-                  : beforeWeeks[i].studentsOverCap
-              : null;
-
-            const pct = Math.max(3, Math.min(100, (val / maxBar) * 100));
-            const beforePct =
-              beforeVal !== null
-                ? Math.max(3, Math.min(100, (beforeVal / maxBar) * 100))
-                : null;
-            const over =
-              metricMode === 'overloaded'
-                ? w.studentsOverCap > 0
-                : val > weeklyCapHours + 1e-4;
-            const warn =
-              metricMode !== 'overloaded' && !over && val >= weeklyCapHours * 0.8;
-            const isSel = selectedWeekIndex === w.weekIndex;
-
-            const barClass = over
-              ? 'pattern-danger border-rose-400/80'
-              : warn
-                ? 'pattern-warn border-amber-400/80'
-                : 'pattern-safe border-emerald-400/60';
-
-            return (
-              <button
-                key={w.weekIndex}
-                type="button"
-                onClick={() => onSelectWeek(w.weekIndex)}
-                className="group relative flex h-full flex-col items-center justify-end"
-                aria-label={`Week ${w.weekIndex}: ${val.toFixed(metricMode === 'overloaded' ? 0 : 1)}${metricMode === 'overloaded' ? ' students over cap' : ' hours'}`}
+            {/* Pixel-accurate weekly cap line */}
+            {metricMode !== 'overloaded' && (
+              <div
+                className="pointer-events-none absolute inset-x-0 z-10 border-t border-dashed border-rose-400/80"
+                style={{ bottom: `${capLinePercent}%` }}
               >
-                <span className="mb-1 hidden font-mono text-[10px] tabular-nums text-slate-400 opacity-0 transition-opacity duration-150 group-hover:opacity-100 sm:block">
-                  {metricMode === 'overloaded' ? Math.round(val) : val.toFixed(0)}
+                <span className="absolute -top-4 right-0 bg-[#020617] px-1 font-mono text-[10px] font-medium tabular-nums text-rose-300">
+                  {weeklyCapHours}h weekly cap
                 </span>
-                <div className="relative flex h-full w-full items-end">
-                  {beforePct !== null && beforePct > pct + 1 && (
+              </div>
+            )}
+
+            <div
+              className="grid h-full items-end gap-1.5 sm:gap-2.5"
+              style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }}
+            >
+              {weeks.map((w, i) => {
+                const val =
+                  metricMode === 'peak'
+                    ? w.peakStudentHours
+                    : metricMode === 'average'
+                      ? w.batchAvgHours
+                      : w.studentsOverCap;
+                const beforeVal = beforeWeeks
+                  ? metricMode === 'peak'
+                    ? beforeWeeks[i].peakStudentHours
+                    : metricMode === 'average'
+                      ? beforeWeeks[i].batchAvgHours
+                      : beforeWeeks[i].studentsOverCap
+                  : null;
+
+                const pct = Math.max(2, Math.min(100, (val / maxBar) * 100));
+                const beforePct =
+                  beforeVal !== null
+                    ? Math.max(2, Math.min(100, (beforeVal / maxBar) * 100))
+                    : null;
+                const over =
+                  metricMode === 'overloaded'
+                    ? w.studentsOverCap > 0
+                    : val > weeklyCapHours + 1e-4;
+                const warn =
+                  metricMode !== 'overloaded' && !over && val >= weeklyCapHours * 0.8;
+                const isSel = selectedWeekIndex === w.weekIndex;
+
+                const barClass = over
+                  ? 'pattern-danger border-rose-400/80'
+                  : warn
+                    ? 'pattern-warn border-amber-400/80'
+                    : 'pattern-safe border-emerald-400/60';
+
+                return (
+                  <button
+                    key={w.weekIndex}
+                    type="button"
+                    onClick={() => onSelectWeek(w.weekIndex)}
+                    className="group relative flex h-full w-full items-end"
+                    aria-label={`Week ${w.weekIndex}: ${val.toFixed(metricMode === 'overloaded' ? 0 : 1)}${metricMode === 'overloaded' ? ' students over cap' : ' hours'}`}
+                    title={`Week ${w.weekIndex}: ${val.toFixed(metricMode === 'overloaded' ? 0 : 1)}${metricMode === 'overloaded' ? ' students over cap' : 'h'}`}
+                  >
+                    {beforePct !== null && beforePct > pct + 1 && (
+                      <div
+                        className="pointer-events-none absolute inset-x-0 bottom-0 rounded-t-md border border-dashed border-rose-400/50"
+                        style={{ height: `${beforePct}%` }}
+                      />
+                    )}
                     <div
-                      className="pointer-events-none absolute inset-x-0 bottom-0 rounded-t-md border border-dashed border-rose-400/50"
-                      style={{ height: `${beforePct}%` }}
-                    />
-                  )}
-                  <div
-                    className={`w-full rounded-t-md border transition-all duration-500 group-hover:border-cyan-300 ${barClass} ${
-                      isSel ? 'ring-2 ring-cyan-400' : ''
-                    }`}
-                    style={{ height: `${pct}%` }}
-                  />
-                </div>
-                <span
-                  className={`mt-2 font-mono text-[10px] tabular-nums transition-colors ${
-                    isSel ? 'font-semibold text-cyan-300' : 'text-slate-500 group-hover:text-slate-200'
+                      className={`relative w-full rounded-t-md border transition-all duration-500 group-hover:border-cyan-300 ${barClass} ${
+                        isSel ? 'ring-2 ring-cyan-400' : ''
+                      }`}
+                      style={{ height: `${pct}%` }}
+                    >
+                      <span className="pointer-events-none absolute -top-4.5 left-1/2 hidden -translate-x-1/2 font-mono text-[10px] tabular-nums text-slate-300 opacity-0 transition-opacity duration-150 group-hover:opacity-100 sm:block">
+                        {metricMode === 'overloaded' ? Math.round(val) : val.toFixed(0)}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Separate x-axis week labels aligned with the grid above */}
+          <div
+            className="mt-2 grid gap-1.5 text-center sm:gap-2.5"
+            style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }}
+          >
+            {weeks.map((w) => {
+              const isSel = selectedWeekIndex === w.weekIndex;
+              return (
+                <button
+                  key={w.weekIndex}
+                  type="button"
+                  onClick={() => onSelectWeek(w.weekIndex)}
+                  className={`font-mono text-[10px] tabular-nums transition-colors ${
+                    isSel ? 'font-semibold text-cyan-300' : 'text-slate-500 hover:text-slate-200'
                   }`}
                 >
                   W{w.weekIndex}
-                </span>
-              </button>
-            );
-          })}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -364,7 +418,10 @@ export function Heatmap2DView({
         <table className="w-full min-w-[680px] border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-slate-800/80 text-[11px] text-slate-400">
-              <th className="py-2.5 pr-3 font-medium">
+              <th
+                className="py-2.5 pr-3 font-medium"
+                aria-sort={sortKey === 'weekIndex' ? (sortAsc ? 'ascending' : 'descending') : 'none'}
+              >
                 <button
                   type="button"
                   onClick={() => toggleSort('weekIndex')}
@@ -375,7 +432,12 @@ export function Heatmap2DView({
                 </button>
               </th>
               <th className="px-3 py-2.5 font-medium">Dates</th>
-              <th className="px-3 py-2.5 text-right font-medium">
+              <th
+                className="px-3 py-2.5 text-right font-medium"
+                aria-sort={
+                  sortKey === 'peakStudentHours' ? (sortAsc ? 'ascending' : 'descending') : 'none'
+                }
+              >
                 <button
                   type="button"
                   onClick={() => toggleSort('peakStudentHours')}
@@ -385,7 +447,12 @@ export function Heatmap2DView({
                   <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
                 </button>
               </th>
-              <th className="px-3 py-2.5 text-right font-medium">
+              <th
+                className="px-3 py-2.5 text-right font-medium"
+                aria-sort={
+                  sortKey === 'batchAvgHours' ? (sortAsc ? 'ascending' : 'descending') : 'none'
+                }
+              >
                 <button
                   type="button"
                   onClick={() => toggleSort('batchAvgHours')}
@@ -395,7 +462,12 @@ export function Heatmap2DView({
                   <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
                 </button>
               </th>
-              <th className="px-3 py-2.5 text-right font-medium">
+              <th
+                className="px-3 py-2.5 text-right font-medium"
+                aria-sort={
+                  sortKey === 'studentsOverCap' ? (sortAsc ? 'ascending' : 'descending') : 'none'
+                }
+              >
                 <button
                   type="button"
                   onClick={() => toggleSort('studentsOverCap')}
@@ -405,7 +477,12 @@ export function Heatmap2DView({
                   <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
                 </button>
               </th>
-              <th className="px-3 py-2.5 text-right font-medium">
+              <th
+                className="px-3 py-2.5 text-right font-medium"
+                aria-sort={
+                  sortKey === 'totalExcessHours' ? (sortAsc ? 'ascending' : 'descending') : 'none'
+                }
+              >
                 <button
                   type="button"
                   onClick={() => toggleSort('totalExcessHours')}

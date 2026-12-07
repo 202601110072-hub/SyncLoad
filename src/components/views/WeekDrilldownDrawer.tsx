@@ -1,11 +1,13 @@
-import { useEffect } from 'react';
+import { useRef } from 'react';
 import {
   ChevronRight,
   Edit3,
+  Eye,
   Lock,
   OctagonAlert,
   X,
 } from 'lucide-react';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import {
   TASK_TYPE_LABELS,
   formatShortDate,
@@ -22,6 +24,7 @@ interface WeekDrilldownDrawerProps {
   tasks: Task[];
   courses: Course[];
   weeklyCapHours: number;
+  previewBanner?: string | null;
   onClose: () => void;
   onEditTask: (task: Task) => void;
   onSelectStudent: (studentId: string) => void;
@@ -33,18 +36,13 @@ export function WeekDrilldownDrawer({
   tasks,
   courses,
   weeklyCapHours,
+  previewBanner,
   onClose,
   onEditTask,
   onSelectStudent,
 }: WeekDrilldownDrawerProps) {
-  useEffect(() => {
-    if (weekIndex === null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [weekIndex, onClose]);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogA11y(weekIndex !== null, onClose, panelRef);
 
   if (weekIndex === null) return null;
   const week = report.weeks[weekIndex - 1];
@@ -73,7 +71,9 @@ export function WeekDrilldownDrawer({
       onClick={onClose}
     >
       <div
-        className="cwr-enter flex h-full w-full max-w-lg flex-col border-l border-slate-800/85 bg-[#040917] shadow-[inset_1px_0_0_rgba(248,250,252,0.05),-24px_0_64px_-24px_rgba(2,6,23,0.95)]"
+        ref={panelRef}
+        tabIndex={-1}
+        className="cwr-enter flex h-full w-full max-w-lg flex-col border-l border-slate-800/85 bg-[#040917] shadow-[inset_1px_0_0_rgba(248,250,252,0.05),-24px_0_64px_-24px_rgba(2,6,23,0.95)] outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between border-b border-slate-800/75 px-6 py-5">
@@ -99,6 +99,12 @@ export function WeekDrilldownDrawer({
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+          {previewBanner && (
+            <div className="flex items-center gap-2 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-3.5 py-2.5 text-xs text-cyan-200">
+              <Eye className="h-3.5 w-3.5 shrink-0 text-cyan-400" aria-hidden="true" />
+              <span>{previewBanner}</span>
+            </div>
+          )}
           {week.isHiddenCrunch && (
             <div className="cwr-card-danger-glow rounded-2xl p-4 text-xs text-rose-100">
               <div className="flex items-center gap-2 font-semibold text-rose-300">

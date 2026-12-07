@@ -120,9 +120,11 @@ export function computeSemesterLoad(
 
   const studentRecords: Record<string, StudentLoadSummary> = {};
   const studentList: StudentLoadSummary[] = [];
+  const comboByStudentId = new Map<string, { key: string; label: string; courseIds: string[] }>();
 
   for (const student of students) {
     const combo = getStudentElectiveCombo(student, courseById);
+    comboByStudentId.set(student.id, combo);
     const enrolled = Array.from(new Set(student.courseIds));
     const weeks: StudentWeekLoad[] = new Array(totalWeeks);
 
@@ -309,8 +311,11 @@ export function computeSemesterLoad(
   >();
 
   for (const s of studentList) {
-    const rawStudent = students.find((st) => st.id === s.studentId)!;
-    const combo = getStudentElectiveCombo(rawStudent, courseById);
+    const combo = comboByStudentId.get(s.studentId) ?? {
+      key: s.electiveComboKey,
+      label: s.electiveComboLabel,
+      courseIds: [],
+    };
     let entry = clusterMap.get(combo.key);
     if (!entry) {
       entry = { label: combo.label, courseIds: combo.courseIds, members: [] };
