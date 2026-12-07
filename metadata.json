@@ -1,0 +1,6 @@
+{
+  "name": "Crunch Week Radar",
+  "description": "Academic workload coordination tool with interactive 3D semester skyline, student constellation, live faculty clash checking, and greedy peak-flattening optimization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
