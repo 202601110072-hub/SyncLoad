@@ -213,7 +213,7 @@ export function createLabelPlaneTexture(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = highlight ? '#ffe4e6' : '#f1f5f9';
-    ctx.font = '600 28px "Geist", "Inter", ui-sans-serif, sans-serif';
+    ctx.font = '600 28px "Plus Jakarta Sans", ui-sans-serif, sans-serif';
     ctx.fillText(title, width / 2, 43);
 
     ctx.fillStyle = highlight ? '#fda4af' : '#94a3b8';

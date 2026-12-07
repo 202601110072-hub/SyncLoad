@@ -1,14 +1,17 @@
 # SyncLoad — Database Schema & Security Architecture
 
-**SyncLoad** (*Intelligent Academic Workload Optimization Platform*) supports a **dual storage architecture**:
+> Live Application: [https://syncload05.netlify.app](https://syncload05.netlify.app) · Repository: [https://github.com/202601110072-hub/SyncLoad](https://github.com/202601110072-hub/SyncLoad)
 
-1. **Live Data Mode (Active in AI Studio):** Firebase Firestore (`ai-studio-crunchweekradar-ccebdff0-d4eb-4572-b6e3-ebac7e443212`, project `gen-lang-client-0546947889`) with Firebase Authentication (Google Sign-In) and server-enforced security rules in `/firestore.rules` derived from `/firebase-blueprint.json`.
-2. **Portable Relational SQL Migrations (External Supabase / PostgreSQL Deployment):** Full PostgreSQL DDL, Row-Level Security (RLS) policies, and optional synthetic seed files in `/database/migrations/`:
+**SyncLoad** (*Intelligent Academic Workload Optimization Platform*) strictly separates **offline simulation** from **live persistent storage**:
+
+1. **Simulation Mode (Offline-First, Browser Local):** Runs deterministic synthetic CSE Semester 5 data (seed `20260501`) persisted strictly in `localStorage["cwr_state_v1"]` *(internal versioned key retained for compatibility)*. Requires no sign-in and never touches Firestore.
+2. **Live Data Mode (Firebase Auth + Firestore):** Connects to Firebase Firestore (database ID `ai-studio-crunchweekradar-ccebdff0-d4eb-4572-b6e3-ebac7e443212` in `/firebase-applet-config.json` — an **immutable provisioned identifier** that must remain unchanged for live connectivity) with **Google Sign-In** and server-enforced security rules in `/firestore.rules` derived from `/firebase-blueprint.json`.
+3. **Portable Relational SQL Migrations (Optional External Supabase / PostgreSQL Deployment):** Full PostgreSQL DDL, Row-Level Security (RLS) policies, and optional synthetic seed files in `/database/migrations/`:
    - `001_initial_schema.sql` — 7 academic tables + `user_profiles` + `optimization_approvals`
-   - `002_rls_policies.sql` — least-privilege RLS policies for `hod`, `faculty`, and `student`
+   - `002_rls_policies.sql` — least-privilege RLS policies for `hod`, `faculty`, and `student` *(uses internal `cwr_*` SQL helper function names kept intact across the migration script)*
    - `003_seed_synthetic_demo.sql` — optional synthetic demo rows (no real PII)
 
-> **Honesty Note:** Inside this hosted workspace, Live Data Mode connects directly to **Firebase Firestore**. The PostgreSQL / Supabase migrations are provided for teams deploying externally with Supabase; no external Supabase instance is connected at runtime here.
+> **Honesty & Verification Note:** Live Data Mode in this codebase connects to **Firebase Firestore** (no external Supabase instance is wired at runtime). Firestore security rules passed `npx eslint firestore.rules` (0 errors, 0 warnings) and were deployed to the named database; however, interactive end-to-end Google Sign-In popup sessions, live Firestore batch writes, role assignments, and external Netlify domain OAuth authorization require **manual verification in a live browser** (see [`docs/testing-report.md`](testing-report.md)).
 
 ---
 

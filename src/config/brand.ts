@@ -20,7 +20,7 @@ export const BRAND = {
     logoLight: '/syncload-logo-light.svg',
   },
   links: {
-    liveDemo: 'https://crunchweekradar.netlify.app',
-    repository: 'https://github.com/202601110072-hub/Crunch-Week-Radar',
+    liveDemo: 'https://syncload05.netlify.app',
+    repository: 'https://github.com/202601110072-hub/SyncLoad',
   },
 } as const;

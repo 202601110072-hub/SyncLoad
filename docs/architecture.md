@@ -1,7 +1,7 @@
 # SyncLoad — System Architecture
 
 > Architectural reference for **SyncLoad** (*Intelligent Academic Workload Optimization Platform* — React 19 + TypeScript + Vite 8 + React Three Fiber + Firebase Firestore/Auth dual-mode web application).  
-> Live Demo: [https://crunchweekradar.netlify.app](https://crunchweekradar.netlify.app) · Repo: [https://github.com/202601110072-hub/Crunch-Week-Radar](https://github.com/202601110072-hub/Crunch-Week-Radar) · Schema Reference: [database-schema.md](database-schema.md)
+> Live Application: [https://syncload05.netlify.app](https://syncload05.netlify.app) · Repository: [https://github.com/202601110072-hub/SyncLoad](https://github.com/202601110072-hub/SyncLoad) · Schema Reference: [database-schema.md](database-schema.md)
 
 ---
 
@@ -107,25 +107,14 @@
 
 ## 4. Lazy-Loaded 3D Pipeline & Bundle Architecture
 
-`vite.config.ts` separates Three.js and React Three Fiber packages (`three`, `@react-three/*`, `three-stdlib`) into a dedicated `three-vendor` chunk via `build.rollupOptions.output.manualChunks`, and the three 3D viewports are imported dynamically with `React.lazy`:
+All three WebGL viewports are imported dynamically with `React.lazy` + `Suspense`, letting Vite 8 emit separate asynchronous JavaScript chunks so 3D bundles load on demand:
 
 - `HodView.tsx` → lazy-loads `SemesterSkyline3D` and `StudentConstellation3D` with `SkylineViewportSkeleton` fallback.
 - `FacultyView.tsx` → lazy-loads `FacultyPreview3D` with a loading skeleton fallback.
-- Non-3D views (`StudentView`, `Heatmap2DView`, `DataCsvView`) do not load `three-vendor` unless a 3D viewport is mounted.
+- Non-3D views (`StudentView`, `Heatmap2DView`, `DataCsvView`) do not mount WebGL canvases unless the user switches to a 3D tab.
+- `vite.config.ts` sets `build.chunkSizeWarningLimit = 1200` to accommodate the async Three.js + React Three Fiber chunk without hiding real warnings, and copies static brand SVGs from `public/` (`favicon.svg`, `syncload-icon.svg`, `syncload-logo-dark.svg`, `syncload-logo-light.svg`) directly into `dist/`.
 
-Verified `npm run build` (`vite v8.4.1`) asset breakdown:
-
-| Output Chunk | Raw Size | Gzip Size | Load Timing |
-| :--- | ---: | ---: | :--- |
-| `dist/index.html` | 1.69 kB | 0.78 kB | Initial |
-| `dist/assets/index-*.css` | 75.46 kB | 12.64 kB | Initial |
-| `dist/assets/index-*.js` | 752.33 kB | 196.52 kB | Initial (React, store, engine, 2D views) |
-| `dist/assets/rolldown-runtime-*.js` | 0.77 kB | 0.44 kB | Lazy helper |
-| `dist/assets/sceneUtils-*.js` | 3.48 kB | 1.49 kB | Lazy (shared by 3D scenes) |
-| `dist/assets/FacultyPreview3D-*.js` | 8.67 kB | 2.89 kB | Lazy (Faculty workspace) |
-| `dist/assets/StudentConstellation3D-*.js` | 18.70 kB | 5.43 kB | Lazy (HOD Constellation tab) |
-| `dist/assets/SemesterSkyline3D-*.js` | 24.22 kB | 6.83 kB | Lazy (HOD Skyline tab) |
-| `dist/assets/three-vendor-*.js` | 1,081.94 kB | 291.30 kB | Lazy (Three.js + R3F + Drei) |
+Run `npm run build` locally to inspect current hashed asset sizes in `dist/assets/`.
 
 **WebGL Safety Rules:**
 - Zero `backdrop-filter` / `backdrop-blur` composited over WebGL canvases.
@@ -136,8 +125,10 @@ Verified `npm run build` (`vite v8.4.1`) asset breakdown:
 
 ## 5. Privacy, Data Boundaries & Input Safeguards
 
-- **Synthetic Demo Accounts (Simulation Mode):** Role switching (`HOD Overview`, `Faculty`, `Student`) in Simulation Mode toggles among deterministic synthetic profiles generated from seed `20260501`. Live Data Mode enforces Google Sign-In and Firestore RBAC rules.
-- **Local-Only Data Residency:** Schedule edits, student effort logs, and settings stay strictly inside the user's own browser (`localStorage["cwr_state_v1"]`). Zero analytics or telemetry calls leave the browser.
+- **Synthetic Demo Accounts (Simulation Mode):** Role switching (`HOD Overview`, `Faculty`, `Student`) in Simulation Mode toggles among deterministic synthetic profiles generated from seed `20260501` — no sign-in or backend call is required.
+- **Data Residency by Mode:**
+  - *Simulation Mode:* Schedule edits, actual-hour logs, and settings stay strictly inside the user's browser under the legacy-compatible storage key `localStorage["cwr_state_v1"]` (retained so existing saved sessions remain valid).
+  - *Live Data Mode:* Authenticated reads and writes connect to the provisioned Firebase Firestore database with Google Sign-In (`email_verified == true`) and server-enforced RBAC rules in `/firestore.rules`. Signing out clears in-memory live state without altering Simulation `localStorage`.
 - **Bounded Validation Against Oversized Inputs:** CSV uploads are capped at **1 MB** raw file size and **`2,000` data rows** (`MAX_CSV_ROWS`). Persisted storage payloads are bounded at **`2,000` tasks** and **`10,000` logs**.
 - **Safe Rendering & Spreadsheet Export:** React escapes all text bindings (`dangerouslySetInnerHTML` and `innerHTML` are never used). Exported CSV cells beginning with `=`, `+`, `-`, `@`, tab, or carriage return are prefixed with a leading single quote (`'`) to neutralize spreadsheet formula execution.
 - **No Browser Popup Abuse:** Native `window.alert` and `window.open` are avoided so the application behaves reliably inside embedded iframes and static hosting previews.

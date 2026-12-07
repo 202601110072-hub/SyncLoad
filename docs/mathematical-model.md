@@ -1,6 +1,7 @@
 # SyncLoad — Mathematical Model & Optimization Specification
 
 > Formal specification of every calculation implemented in `src/engine/` (zero React imports, deterministic TypeScript `strict: true`).  
+> Live Application: [https://syncload05.netlify.app](https://syncload05.netlify.app) · Repository: [https://github.com/202601110072-hub/SyncLoad](https://github.com/202601110072-hub/SyncLoad)  
 > All baseline figures below were verified against seed `20260501` (**CSE Semester 5 — Autumn 2026**, 60 students, 12 courses, 43 tasks, 3 initial logs).
 
 ---
@@ -207,8 +208,8 @@ For any candidate schedule over all 16 weeks and all $|S|$ students, let:
 | **Avg Batch Peak Load** | `34.54h` | **`20.93h`** | **`−13.61h`** |
 | **Unique Students Over Cap** | `60` | **`0`** | **`−60`** |
 | **Overloaded Student-Weeks** | `132` | **`0`** | **`−132`** |
-| **Crunch Weeks (`>25h`)** | `3` (Wks 6, 9, 11) | **`0`** | **`−3`** |
-| **Hidden Crunch Weeks** | `1` (Wk 11) | **`0`** | **`−1`** |
+| **Overload Weeks (`>25h`, `crunchWeeksCount`)** | `3` (Wks 6, 9, 11) | **`0`** | **`−3`** |
+| **Hidden Overload Weeks (`hiddenCrunchWeeksCount`)** | `1` (Wk 11) | **`0`** | **`−1`** |
 | **Hidden Overloaded Students** | `12` | **`0`** | **`−12`** |
 | **Total Excess Weekly Hours** | `1,166.90h` | **`0.00h`** | **`−1,166.90h`** |
 | **Overloaded Student-Days (`>6h`)** | `444` | **`18`** | **`−426`** |
