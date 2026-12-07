@@ -30,7 +30,7 @@ import {
   type Task,
 } from './index';
 
-describe('Crunch Week Radar 2.0 — Live Data Adapter', () => {
+describe('SyncLoad — Live Data Adapter', () => {
   it('keeps the compact starter bundle strictly within <= 10 documents', () => {
     const starter = buildCompactStarterBundle();
     const counts = countLiveRecords(starter);
@@ -89,7 +89,7 @@ describe('Crunch Week Radar 2.0 — Live Data Adapter', () => {
   });
 });
 
-describe('Crunch Week Radar 2.0 — Multi-Table CSV Validation (7 Entities)', () => {
+describe('SyncLoad — Multi-Table CSV Validation (7 Entities)', () => {
   it('round-trips every generated sample template in strict FK dependency order', () => {
     const db: LiveDatasetBundle = emptyLiveDataset();
     const seed = generateSeedData();
@@ -182,7 +182,7 @@ describe('Crunch Week Radar 2.0 — Multi-Table CSV Validation (7 Entities)', ()
   });
 });
 
-describe('Crunch Week Radar 2.0 — Live Analytics & Multi-Facet Filters', () => {
+describe('SyncLoad — Live Analytics & Multi-Facet Filters', () => {
   it('filters slices accurately and concentration bands sum to totalStudents', () => {
     const data = generateSeedData();
     const meta = buildSimulationMetadata(data.students, data.courses, data.tasks);
@@ -238,7 +238,7 @@ describe('Crunch Week Radar 2.0 — Live Analytics & Multi-Facet Filters', () =>
   });
 });
 
-describe('Crunch Week Radar 2.0 — 4-Tier Deadline Intelligence', () => {
+describe('SyncLoad — 4-Tier Deadline Intelligence', () => {
   it('classifies seeded crunch weeks into transparent risk tiers with disclaimer', () => {
     const data = generateSeedData();
     const report = computeSemesterLoad(
@@ -290,7 +290,7 @@ describe('Crunch Week Radar 2.0 — 4-Tier Deadline Intelligence', () => {
   });
 });
 
-describe('Crunch Week Radar 2.0 — Explainable Flatten Peaks Constraints', () => {
+describe('SyncLoad — Explainable Flatten Peaks Constraints', () => {
   it('emits unresolvableConstraints honestly when all overloaded tasks are locked', () => {
     const data = generateSeedData();
     const allLocked: Task[] = [

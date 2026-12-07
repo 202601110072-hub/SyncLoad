@@ -38,7 +38,7 @@ export function GuidedDemoOverlay() {
   const steps: DemoStepSpec[] = [
     {
       id: 'hod-red-weeks',
-      title: '1. The HOD sees crunch weeks in 3D',
+      title: '1. Detect peak overload weeks in 3D',
       durationSec: 11,
       getCaption: () =>
         'Every faculty course sets deadlines independently. In the 3D Semester Skyline, Weeks 6 and 9 pierce the 25h weekly cap (33.7h and 34.6h peak) because lead-up effort stacks before due dates.',
@@ -127,7 +127,7 @@ export function GuidedDemoOverlay() {
       title: '5. Accept the #1 suggested date',
       durationSec: 11,
       getCaption: () =>
-        `Accepting rank #1 (${formatShortDate(demoSuggestedDateRef.current)}, +5d, skipping weekends & holidays) drops overloaded students to zero. The assignment is published without creating a new crunch week.`,
+        `Accepting rank #1 (${formatShortDate(demoSuggestedDateRef.current)}, +5d, skipping weekends & holidays) drops overloaded students to zero. The assignment is published without creating a new overload week.`,
       run: () => {
         const s = useRadarStore.getState();
         s.setActiveRole('faculty');

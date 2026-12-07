@@ -438,7 +438,7 @@ export function StudentView() {
 
         <div className="cwr-card flex flex-col justify-between rounded-2xl p-5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span className="font-medium">Crunch Days (&gt; {settings.dailyCapHours}h)</span>
+            <span className="font-medium">Overload Days (&gt; {settings.dailyCapHours}h)</span>
             <Flame
               className={`h-4 w-4 ${
                 summary.overloadedDaysCount > 0 ? 'text-amber-400' : 'text-emerald-400'
@@ -743,7 +743,7 @@ export function StudentView() {
           <div className="flex items-center justify-between gap-2 border-b border-slate-800/70 pb-4">
             <div>
               <h2 className="text-base font-semibold tracking-tight text-slate-50">
-                Upcoming Crunch Days
+                Upcoming Overload Days
               </h2>
               <p className="mt-0.5 text-xs text-slate-400">
                 Days exceeding the {settings.dailyCapHours}h daily effort cap.
@@ -758,7 +758,7 @@ export function StudentView() {
             <EmptyRadarState
               compact
               tone="emerald"
-              title="No crunch days detected"
+              title="No overload days detected"
               description={`Every day across the semester stays at or below ${settings.dailyCapHours}h.`}
             />
           ) : (

@@ -63,7 +63,7 @@ export function DataCsvView() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'crunch-week-radar-deadlines.csv';
+    a.download = 'syncload-deadlines.csv';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -77,7 +77,7 @@ export function DataCsvView() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'crunch-week-radar-template.csv';
+    a.download = 'syncload-template.csv';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

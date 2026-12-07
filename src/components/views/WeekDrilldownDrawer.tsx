@@ -109,7 +109,7 @@ export function WeekDrilldownDrawer({
             <div className="cwr-card-danger-glow rounded-2xl p-4 text-xs text-rose-100">
               <div className="flex items-center gap-2 font-semibold text-rose-300">
                 <OctagonAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-                Hidden Elective Crunch Detected
+                Hidden Elective Overload Detected
               </div>
               <p className="mt-1.5 leading-relaxed text-slate-300">
                 Batch average is{' '}

@@ -1,4 +1,4 @@
--- Crunch Week Radar 2.0 — Migration 003: Optional Synthetic Demo Seed (PostgreSQL / Supabase)
+-- SyncLoad — Migration 003: Optional Synthetic Demo Seed (PostgreSQL / Supabase)
 -- NOTICE: Synthetic placeholder records ONLY. Never upload real student PII without authorization.
 
 INSERT INTO public.faculty (faculty_code, name, title, department) VALUES

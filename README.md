@@ -1,29 +1,40 @@
-# Crunch Week Radar 2.0
+<p align="left">
+  <img src="public/syncload-logo-dark.svg" alt="SyncLoad — Intelligent Academic Workload Optimization" width="380" />
+</p>
 
-> **Prevent student workload overload *before* a deadline is published — now with dual-mode Live Database persistence, 7-table CSV import validation, 4-tier Deadline Intelligence, and human-approved optimization.**
+# SyncLoad
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Netlify-22d3ee?style=flat-square&logo=netlify&logoColor=020617)](https://crunchweekradar.netlify.app)
-[![GitHub Repo](https://img.shields.io/badge/GitHub-Repository-0f172a?style=flat-square&logo=github)](https://github.com/202601110072-hub/Crunch-Week-Radar)
+> **Intelligent Academic Workload Optimization Platform**  
+> **Detect. Analyze. Balance.**
+
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Netlify-20C4E8?style=flat-square&logo=netlify&logoColor=101B35)](https://crunchweekradar.netlify.app)
+[![GitHub Repo](https://img.shields.io/badge/GitHub-Repository-101B35?style=flat-square&logo=github)](https://github.com/202601110072-hub/Crunch-Week-Radar)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict%20Mode-3178c6?style=flat-square&logo=typescript&logoColor=white)](#technology-stack)
-[![Tests](https://img.shields.io/badge/Vitest-59%20Unit%20Tests-10b981?style=flat-square&logo=vitest&logoColor=white)](#testing--linting)
+[![Tests](https://img.shields.io/badge/Vitest-59%20Unit%20Tests-18B6A4?style=flat-square&logo=vitest&logoColor=white)](#testing--linting)
 
 **Vertical:** Campus — Higher Education Academic Operations  
-**Live Deployment:** [https://crunchweekradar.netlify.app](https://crunchweekradar.netlify.app)  
+**Live Deployment:** [https://crunchweekradar.netlify.app](https://crunchweekradar.netlify.app) *(rebranded to SyncLoad)*  
 **Source Repository:** [https://github.com/202601110072-hub/Crunch-Week-Radar](https://github.com/202601110072-hub/Crunch-Week-Radar)
 
 ---
 
 ## Overview
 
-**Crunch Week Radar 2.0** is an interactive, explainable academic workload intelligence platform for **HODs / coordinators**, **faculty**, and **students** that identifies and prevents student overload at the moment a deadline is set.
+**SyncLoad** helps educational institutions identify academic deadline conflicts, analyze student workload patterns, and optimize assignment distribution to create balanced academic schedules across **HODs / coordinators**, **faculty**, and **students**.
 
 It operates in **two strictly isolated modes** (switched anytime from the contextual workspace bar):
 - **Simulation Mode (Offline-First):** Uses the deterministic synthetic CSE Semester 5 dataset persisted locally in browser `localStorage` (`cwr_state_v1`). Requires no sign-in and never touches the live database.
 - **Live Data Mode (Database-Driven):** Connects to **Firebase Firestore** (`ai-studio-crunchweekradar-ccebdff0-d4eb-4572-b6e3-ebac7e443212`) with **Google Sign-In** and server-enforced Role-Based Access Control (`/firestore.rules`). Includes a 7-entity CSV import wizard with drag-and-drop, column mapping, duplicate & foreign-key checks, HOD role management, and an immutable `optimization_proposals` approval audit log. For teams deploying externally with Supabase/PostgreSQL, portable SQL migrations and RLS policies are also included in `/database/migrations/`.
 
-All scheduling math runs in a **pure TypeScript engine** (`src/engine/`, zero React imports, verified by **59 Vitest unit tests** across 2 files) paired with lazy-loaded **React Three Fiber 3D visualizations** in a color-blind-safe dark studio interface.
+All scheduling math runs in a **pure TypeScript engine** (`src/engine/`, zero React imports, verified by **59 Vitest unit tests** across 2 files) paired with lazy-loaded **React Three Fiber 3D visualizations** in a color-blind-safe dark interface.
 
 **Technical Documentation:** [System Architecture](docs/architecture.md) · [Database Schema & Security](docs/database-schema.md) · [Mathematical Model](docs/mathematical-model.md) · [Testing & Verification Report](docs/testing-report.md)
+
+### Brand Identity & Assets
+
+- **Logo Concept:** *The Intelligent Balanced Calendar* — a custom geometric SVG uniting a calendar frame, two integrated clockwise synchronization arc arrows, three balanced horizontal workload bars, and an optimization checkmark.
+- **Reusable SVG Assets:** `public/syncload-icon.svg` (standalone icon), `public/syncload-logo-dark.svg` (dark lockup), `public/syncload-logo-light.svg` (light lockup), `public/favicon.svg` (compact browser favicon).
+- **Color System:** Midnight Navy `#101B35` · Electric Cyan `#20C4E8` · Teal `#18B6A4` · White `#FFFFFF` · Soft Background `#F4F7FB`.
 
 ### Table of Contents
 
@@ -49,7 +60,7 @@ All scheduling math runs in a **pure TypeScript engine** (`src/engine/`, zero Re
 
 In colleges and universities, every faculty member schedules assignments, lab records, projects, quizzes, and tests for their own course independently. Nobody sees a student's combined workload until students are already burning out.
 
-Three root causes drive recurring academic crunch weeks:
+Three root causes drive recurring academic overload peaks:
 
 1. **No shared cross-course deadline view** — Faculty publish due dates without visibility into neighboring core or elective courses.
 2. **Work accumulates *before* a due date** — Counting deadlines per week is misleading because effort ramps up across multiple days prior to submission (e.g., a 10-hour project due Monday mostly loads the *previous* week).
@@ -59,7 +70,7 @@ Three root causes drive recurring academic crunch weeks:
 
 ## Proposed Solution
 
-Crunch Week Radar replaces reactive damage control with a shared, real-time coordination radar across three synchronized role workspaces—switched from the sticky top bar using synthetic demo accounts:
+SyncLoad replaces reactive damage control with a shared, real-time workload coordination workspace across three synchronized role views—switched from the sticky top bar:
 
 - **Detect overload across ramped lead-up windows**, not just due-date counts.
 - **Model workload per individual student** based on exact enrolled core and elective courses so hidden elective clusters are surfaced immediately.
@@ -71,7 +82,7 @@ Crunch Week Radar replaces reactive damage control with a shared, real-time coor
 
 ## Key Features by Role
 
-### HOD / Coordinator (`HOD Radar`)
+### HOD / Coordinator (`HOD Overview`)
 
 - **3D Semester Skyline** — 16 instanced architectural week-towers rendered procedurally with React Three Fiber, a floating weekly cap plane, animated translucent glow sleeves on overloaded segments above cap, pulsing diamond halos, hover tooltips, and click-to-drilldown interaction.
 - **Metric Perspective Switcher** — Toggle towers live between **Peak Student**, **Batch Avg**, and **Overloaded Count** to expose hidden elective spikes that cohort averages disguise.
@@ -80,7 +91,7 @@ Crunch Week Radar replaces reactive damage control with a shared, real-time coor
 - **Cohort Workload Spread Chart (`WorkloadDistributionChart`)** — Interactive 16-week SVG distribution chart plotting `Min → Median → P90 → Peak` alongside the `Batch Avg` trendline, dashed weekly cap line, optional *Before-Flatten* ghost peak markers, color-blind-safe shapes, and live week hover/click drilldown.
 - **Cross-Course Lead-Up Timeline (`WorkloadTimelineView`)** — Interactive 16-week Gantt-style timeline rendering tapered horizontal ramp bars ending on each task's due date, filterable by course/core/elective, movable/locked status, and search query, with conflict severity icons, overloaded week shading, and one-click Edit into the Faculty composer.
 - **Precision Headline Metrics** — Dynamically computed peak weekly load, unique students over cap, total excess hours, and distinct tasks shifted—paired with horizontal ratio meters and dynamically scaled cap tick marks.
-- **Overloaded Weeks & Elective Combinations Panels** — Rank problem weeks (flagging hidden elective crunches) and search/filter all elective track combinations against a dynamically selected focus week (hidden crunch week or peak week).
+- **Overloaded Weeks & Elective Combinations Panels** — Rank problem weeks (flagging hidden elective spikes) and search/filter all elective track combinations against a dynamically selected focus week (hidden overload week or peak week).
 - **Synchronized Week Drilldown Drawer & Student Load Curve Modal** — Slide-over week breakdown and 16-week SVG personal load curve that stay synchronized with the active HOD skyline perspective (displaying a clear preview banner whenever inspecting an unapplied Flatten Peaks *After* schedule), complete with full dialog keyboard accessibility (`Escape` close, scroll lock, focus trap, and focus restoration).
 - **2D Accessible Heatmap & Sortable Table** — Full 2D Elective Track × Week pattern-coded native HTML table matrix, pixel-aligned 16-week bar chart, and `aria-sort`-annotated sortable table, plus automatic fallback when WebGL is unavailable.
 
@@ -90,13 +101,13 @@ Crunch Week Radar replaces reactive damage control with a shared, real-time coor
 - **Real-Time 3D Mini Skyline Preview** — Compact WebGL preview (`FacultyPreview3D`) that animates dynamically as hours or dates change—and previews any suggested alternative date on hover.
 - **Top 3 Ranked Alternative Dates** — Lexicographically ranked candidate dates inside `±moveWindowDays` (skipping weekends, campus holidays, and past dates) showing exact over-cap counts, peak deltas, and excess hours, with **Accept Date** or advisory *"Keep original date"* override.
 - **Daily Lead-Up Ramp Chart** — Visualizes how the task's calibrated effective hours distribute across the `N` days ending on the due date using the `(i + 1)^1.5` ramp formula.
-- **Scheduled Deadlines Table** — Lists the active demo faculty member's courses with estimated vs. calibrated effective hours, fixed-exam lock indicators, edit action (without double-counting the edited task), and delete protection on fixed tasks.
+- **Scheduled Deadlines Table** — Lists the active faculty member's courses with estimated vs. calibrated effective hours, fixed-exam lock indicators, edit action (without double-counting the edited task), and delete protection on fixed tasks.
 
 ### Student (`Student`)
 
-- **Personal Workload Summary** — Four personal metric cards (Personal Peak Week, Overloaded Weeks, Crunch Days `> dailyCapHours`, and Enrolled Courses composition) with student account switching across all 60 demo profiles.
+- **Personal Workload Summary** — Four personal metric cards (Personal Peak Week, Overloaded Weeks, Overload Days `> dailyCapHours`, and Enrolled Courses composition) with student account switching across all 60 demo profiles in Simulation Mode or scoped access in Live Data Mode.
 - **16-Week Personal Load Chart** — Color-blind-safe pattern-coded bar chart computed strictly from the student's enrolled core + elective courses, with a dashed weekly cap line and clickable week selection.
-- **7-Day Daily Breakdown & Upcoming Crunch Days** — Day-by-day effort bars with a daily cap tick marker, per-course contribution breakdown, and a clickable list of days exceeding the daily cap.
+- **7-Day Daily Breakdown & Upcoming Overload Days** — Day-by-day effort bars with a daily cap tick marker, per-course contribution breakdown, and a clickable list of days exceeding the daily cap.
 - **"This took me X hours" Actual-Effort Logging** — Inline numeric logging per task (supports pressing `Enter`) with an instant calibration feedback banner showing the updated Bayesian shrinkage multiplier `k` (`before → after`) and an active calibration multipliers summary.
 
 ### Shared Platform Capabilities
@@ -119,14 +130,14 @@ Open [https://crunchweekradar.netlify.app](https://crunchweekradar.netlify.app) 
 
 | Step | View | What to Observe |
 | :---: | :--- | :--- |
-| **1** | **HOD Radar → 3D Skyline (Peak)** | Weeks **6** (`33.7h` peak) and **9** (`34.6h` peak) pierce the `25h` weekly cap because lead-up effort stacks across independent courses. |
-| **2** | **HOD Radar → 3D Skyline (Batch Avg)** | Switching to **Batch Avg** makes **Week 11** look completely safe at **`20.8h`**, illustrating why cohort averages hide individual overload. |
-| **3** | **HOD Radar → 3D Constellation** | Slicing the constellation to **Week 11** isolates the **12 students** taking `EL-ML` (Machine Learning) + `OE-FIN` (Financial Engineering) rising above the cap disc at **`31.4h`**, while the other 48 students remain safely below. |
-| **4** | **Faculty → Clash Check** | Draft a **6h** `CS302` Operating Systems assignment (*Virtual Memory Lab Assignment*) due Friday of Week 13 (`2026-11-06`). The live clash radar immediately flags **`24` students crossing the cap** (`29.1h` peak) and highlights the spike in the 3D mini skyline. |
+| **1** | **HOD Overview → 3D Skyline (Peak)** | Weeks **6** (`33.7h` peak) and **9** (`34.6h` peak) pierce the `25h` weekly cap because lead-up effort stacks across independent courses. |
+| **2** | **HOD Overview → 3D Skyline (Batch Avg)** | Switching to **Batch Avg** makes **Week 11** look completely safe at **`20.8h`**, illustrating why cohort averages hide individual overload. |
+| **3** | **HOD Overview → 3D Constellation** | Slicing the constellation to **Week 11** isolates the **12 students** taking `EL-ML` (Machine Learning) + `OE-FIN` (Financial Engineering) rising above the cap disc at **`31.4h`**, while the other 48 students remain safely below. |
+| **4** | **Faculty → Clash Check** | Draft a **6h** `CS302` Operating Systems assignment (*Virtual Memory Lab Assignment*) due Friday of Week 13 (`2026-11-06`). The live clash check immediately flags **`24` students crossing the cap** (`29.1h` peak) and highlights the spike in the 3D mini skyline. |
 | **5** | **Faculty → Accept #1 Date** | Hover over the top 3 alternatives to preview the 3D skyline shift live, then accept rank **#1** (`Wed, Nov 11`, Week 14, `+5d`—skipping weekend and the Mon `2026-11-09` festival holiday). Overloaded students drop to **0**, and the task publishes cleanly. |
-| **6** | **HOD Radar → Flatten Peaks** | Click **Flatten Peaks** to run the greedy semester optimizer. Up to **12 movable tasks** shift within `±5d` while both fixed university exams (**Week 8** and **Week 16**) stay locked. Watch overloaded towers glide below `25h` against wireframe *"before"* ghost outlines, then inspect **Before / After** and **Undo**. |
+| **6** | **HOD Overview → Flatten Peaks** | Click **Flatten Peaks** to run the greedy semester optimizer. Up to **12 movable tasks** shift within `±5d` while both fixed university exams (**Week 8** and **Week 16**) stay locked. Watch overloaded towers glide below `25h` against wireframe *"before"* ghost outlines, then inspect **Before / After** and **Undo**. |
 | **7** | **Student → Effort Logging** | Switch to student `STU-01` (from the `ML + FinEng` track) and log **`11h` actual** against the **`7h` estimate** on `T-23` (`CS302` assignment). The shrinkage multiplier recalibrates live from **`k = 1.00×` → `1.14×`**. |
-| **8** | **Data & CSV (Optional Check)** | Export the live schedule to CSV, click **Test invalid CSV errors** to verify row-level Zod rejection, or adjust weekly/daily caps and holidays to watch the entire radar recompute in real time. |
+| **8** | **Data & CSV (Optional Check)** | Export the live schedule to CSV (`syncload-deadlines.csv`), click **Test invalid CSV errors** to verify row-level Zod rejection, or adjust weekly/daily caps and holidays to watch SyncLoad recompute in real time. |
 
 > **Tip:** During the Guided Demo, use `←` / `→` arrow keys to step backward/forward and `Esc` to exit. Use **Reset Demo Data** in `Data & CSV` (or at the final demo step) to restore the baseline dataset at any time.
 
@@ -224,15 +235,22 @@ Every headline indicator—peak weekly load, unique overloaded students, overloa
 ## Architecture & Project Structure
 
 ```text
-Crunch-Week-Radar/
+SyncLoad/ (repo: Crunch-Week-Radar)
+├── public/
+│   ├── favicon.svg                     # Compact geometric SyncLoad browser favicon
+│   ├── syncload-icon.svg               # Standalone SyncLoad icon SVG
+│   ├── syncload-logo-dark.svg          # Horizontal lockup for dark backgrounds
+│   └── syncload-logo-light.svg         # Horizontal lockup for light backgrounds (#F4F7FB)
+├── database/migrations/                # Portable PostgreSQL / Supabase DDL, RLS & seed SQL
 ├── docs/
 │   ├── architecture.md                 # System architecture, state sync, lazy 3D & security model
+│   ├── database-schema.md              # Dual Firestore + PostgreSQL schema & security docs
 │   ├── mathematical-model.md           # Formal equations, proofs, invariants & worked examples
 │   └── testing-report.md               # Verified Vitest/tsc/build output & manual QA checklist
-├── index.html                          # Entry HTML, Google Fonts (Geist, Inter, JetBrains Mono)
-├── package.json                        # Scripts & dependencies
+├── index.html                          # Entry HTML, SyncLoad meta/favicon, Plus Jakarta Sans + JetBrains Mono
+├── package.json                        # Scripts & dependencies (package name: syncload)
 ├── tsconfig.json                       # TypeScript strict configuration
-├── vite.config.ts                      # Vite 8 + Tailwind CSS v4 + three-vendor manualChunks
+├── vite.config.ts                      # Vite 8 + Tailwind CSS v4 build configuration
 └── src/
     ├── main.tsx                        # React 19 root mount
     ├── App.tsx                         # Sticky top bar, role navigation, synced modals, toasts
@@ -307,12 +325,12 @@ Generated reproducibly from fixed seed **`20260501`** (`src/engine/seed.ts`) mod
 | :--- | :--- |
 | **UI Framework** | React 19 (`^19.0.1`), TypeScript (`^7.0.2`, `strict: true`) |
 | **Build Tool** | Vite 8 (`^8.3.0`) |
-| **Styling & Design System** | Tailwind CSS v4 (`^4.3.3`) with CSS custom properties (`:root`), Geist / Inter / JetBrains Mono typography |
+| **Styling & Design System** | Tailwind CSS v4 (`^4.3.3`) with SyncLoad brand tokens (`#101B35`, `#20C4E8`, `#18B6A4`), Plus Jakarta Sans / JetBrains Mono typography |
 | **3D Visualization** | Three.js (`^0.187.0`), React Three Fiber v9 (`^9.1.2`), `@react-three/drei` v10 (`^10.0.7`) — procedural `InstancedMesh` geometry, `RoomEnvironment` PMREM studio reflections, WebGL fallback guard |
-| **State & Persistence** | Zustand v5 (`^5.0.3`) + versioned `localStorage` (`cwr_state_v1`) |
+| **State & Persistence** | Zustand v5 (`^5.0.3`), versioned `localStorage` (`cwr_state_v1`), and Firebase Firestore (`^13.4.0`) + Google Auth |
 | **Validation** | Zod v3 (`^3.24.2`) for strict CSV row validation |
-| **Icons** | Lucide React (`^0.546.0`) |
-| **Testing** | Vitest v3 (`^3.1.1`) |
+| **Icons & Brand Assets** | Lucide React (`^0.546.0`) + custom SyncLoad SVG marks (`SyncLoadLogo.tsx`, `/public/*.svg`) |
+| **Testing** | Vitest v5 (`^5.1.2`) — 59 unit tests (`engine.test.ts` + `v2.test.ts`) |
 
 ---
 
@@ -338,7 +356,7 @@ npm run dev
 
 Open **[http://localhost:3000](http://localhost:3000)** in your browser.
 
-No environment variables, API keys, or external databases are required to run Crunch Week Radar.
+No environment variables, API keys, or external databases are required to run SyncLoad in Simulation Mode. Live Data Mode uses the provisioned Firebase Firestore config (`firebase-applet-config.json`).
 
 ### Production Build & Local Preview
 
@@ -354,10 +372,10 @@ npm run preview
 
 ## Testing & Linting
 
-All unit tests live in `src/engine/engine.test.ts` and validate the pure TypeScript engine across **9 test suites (48 unit tests total)**. See [`docs/testing-report.md`](docs/testing-report.md) for full verified output and the manual browser QA checklist.
+Unit tests live in `src/engine/engine.test.ts` (48 tests) and `src/engine/v2.test.ts` (11 tests), validating the pure TypeScript engine (**59 unit tests total**). See [`docs/testing-report.md`](docs/testing-report.md) for full verified output and the manual browser QA checklist.
 
 ```bash
-# Run all 48 Vitest unit tests once
+# Run all 59 Vitest unit tests once
 npm test
 
 # Run Vitest in interactive watch mode
@@ -385,13 +403,13 @@ npm run lint
 
 ## Static Deployment
 
-Crunch Week Radar compiles into a zero-backend static Single Page Application in `dist/`.
+SyncLoad compiles into a static Single Page Application in `dist/`.
 
 - **Live Netlify Site:** [https://crunchweekradar.netlify.app](https://crunchweekradar.netlify.app)
 - **Netlify Setup:** Connect the repository on branch `main` · Build Command: `npm run build` · Publish Directory: `dist`
 - **Vercel Setup:** Connect the repository on branch `main` · Build Command: `npm run build` · Output Directory: `dist`
 
-No server environment variables or secrets are needed for deployment.
+No server secrets are needed for static Simulation Mode deployment.
 
 ---
 
@@ -426,13 +444,11 @@ Developed iteratively across clear engineering phases:
 
 ## Assumptions & Current Limitations
 
-- **Demo Accounts Only (No Real Authentication):** Role switching (`HOD Radar`, `Faculty`, `Student`) and individual faculty/student dropdowns use synthetic demo profiles with no login, RBAC backend, or server sessions.
-- **Client-Side Local Persistence:** All schedule changes, actual-hour logs, and settings persist only in the current browser's `localStorage` under key `cwr_state_v1`. Changes are not synced across users or devices.
-- **Synthetic Deterministic Data:** All 60 students, 9 faculty members, 12 courses, and 43 initial tasks are procedurally generated from seed `20260501` in `src/engine/config.ts`.
+- **Simulation Mode Demo Accounts:** Role switching (`HOD Overview`, `Faculty`, `Student`) in Simulation Mode uses synthetic demo profiles stored locally in `localStorage` (`cwr_state_v1`). Multi-user authentication and server-enforced RBAC are active in **Live Data Mode** (Firebase Auth + Firestore rules).
+- **Synthetic Deterministic Data:** All 60 students, 9 faculty members, 12 courses, and 43 initial tasks in Simulation Mode are procedurally generated from seed `20260501` in `src/engine/config.ts`.
 - **Configurable Heuristic Defaults:** Default caps (`6h/day`, `25h/week`, `±5d` move window), ramp exponent (`1.5`), shrinkage prior weight (`m = 3`), and lead-up windows are sensible defaults intended to be calibrated per department.
 - **Advisory Governance Model:** Faculty retain final scheduling authority—clash warnings and suggested alternative dates can be accepted or overridden.
 - **Greedy Optimizer Bounds:** Flatten Peaks uses a greedy heuristic capped at 12 moves within each task's `±moveWindowDays` window rather than an exact integer linear program (ILP), prioritizing deterministic speed and explainability.
-- **Single-Department Scope:** Currently models one batch/cohort structure (`CSE Semester 5`) with CSV import/export focused on tasks rather than bulk student/enrollment rosters.
 
 ---
 

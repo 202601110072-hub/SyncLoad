@@ -1,4 +1,4 @@
--- Crunch Week Radar 2.0 — Migration 002: Role-Based Row Level Security (PostgreSQL / Supabase)
+-- SyncLoad — Migration 002: Role-Based Row Level Security (PostgreSQL / Supabase)
 -- Enforces strict least-privilege access. Zero unrestricted public access.
 
 -- Helper functions reading server-managed role table (never trust client-provided headers)

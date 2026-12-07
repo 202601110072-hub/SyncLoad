@@ -84,14 +84,14 @@ export function ModeAndAuthBar() {
   return (
     <section
       aria-label="Dataset mode and authentication bar"
-      className="mb-6 flex flex-col gap-3 rounded-2xl border border-slate-800/80 bg-[#070f21] px-4 py-3 lg:flex-row lg:items-center lg:justify-between"
+      className="mb-6 flex flex-col gap-3 rounded-2xl border border-slate-800/80 bg-[#0D162C] px-4 py-3 lg:flex-row lg:items-center lg:justify-between"
     >
       {/* Left: Strictly Isolated Mode Switcher */}
       <div className="flex flex-wrap items-center gap-3">
         <div
           role="group"
           aria-label="Workspace dataset mode"
-          className="inline-flex rounded-xl border border-slate-800 bg-[#030816] p-1"
+          className="inline-flex rounded-xl border border-slate-800 bg-[#091124] p-1"
         >
           <button
             type="button"
@@ -99,7 +99,7 @@ export function ModeAndAuthBar() {
             aria-pressed={appMode === 'simulation'}
             className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               appMode === 'simulation'
-                ? 'bg-cyan-400 text-slate-950'
+                ? 'bg-[#20C4E8] text-[#101B35]'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
@@ -112,7 +112,7 @@ export function ModeAndAuthBar() {
             aria-pressed={appMode === 'live'}
             className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               appMode === 'live'
-                ? 'bg-emerald-400 text-slate-950'
+                ? 'bg-[#18B6A4] text-[#101B35]'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
           >
@@ -227,7 +227,7 @@ export function ModeAndAuthBar() {
                 type="button"
                 onClick={() => void handleSignIn()}
                 disabled={authLoading || !isFirebaseConfigured}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-300 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#18B6A4] px-3.5 py-1.5 text-xs font-semibold text-[#101B35] transition-colors hover:bg-[#1FCAB6] disabled:opacity-50"
               >
                 <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
                 {authLoading ? 'Signing in…' : 'Sign In with Google'}

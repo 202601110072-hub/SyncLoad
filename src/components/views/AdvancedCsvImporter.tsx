@@ -272,7 +272,7 @@ export function AdvancedCsvImporter() {
               type="button"
               onClick={() =>
                 downloadTextFile(
-                  `cwr_${selectedEntity}_template.csv`,
+                  `syncload_${selectedEntity}_template.csv`,
                   generateEntityCsvTemplate(selectedEntity),
                 )
               }

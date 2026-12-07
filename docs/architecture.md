@@ -1,6 +1,6 @@
-# Crunch Week Radar — System Architecture
+# SyncLoad — System Architecture
 
-> Architectural reference for **Crunch Week Radar 2.0** (React 19 + TypeScript + Vite 8 + React Three Fiber + Firebase Firestore/Auth dual-mode web application).  
+> Architectural reference for **SyncLoad** (*Intelligent Academic Workload Optimization Platform* — React 19 + TypeScript + Vite 8 + React Three Fiber + Firebase Firestore/Auth dual-mode web application).  
 > Live Demo: [https://crunchweekradar.netlify.app](https://crunchweekradar.netlify.app) · Repo: [https://github.com/202601110072-hub/Crunch-Week-Radar](https://github.com/202601110072-hub/Crunch-Week-Radar) · Schema Reference: [database-schema.md](database-schema.md)
 
 ---
@@ -101,7 +101,7 @@
   - `WorkloadTimelineView.tsx`: 16-week cross-course Gantt-style lead-up ramp timeline with tapered effort bars, course/type/lock/search filters, severity icons, overloaded week shading, and Edit shortcuts into the Faculty composer.
 - **Dialog Accessibility (`src/hooks/useDialogA11y.ts`):** Shared by `WeekDrilldownDrawer`, `StudentCurveModal`, and `SettingsModal`. Handles `Escape`-to-close, `document.body.style.overflow = 'hidden'` scroll locking, initial focus placement, `Tab` / `Shift+Tab` focus trap cycling, and restoring focus to the invoking trigger on close.
 - **Table & Chart Alignment:** `Heatmap2DView` uses native `<td>` cells (via `React.Fragment`) instead of nested grid divs for exact column alignment and exposes `aria-sort` on all 5 sortable headers. Weekly bar charts in `Heatmap2DView` and `StudentView` place guide lines and the dashed cap line inside the exact inner relative bar container so heights align mathematically to pixels, wrapped in horizontal-scroll containers (`min-w-[520px]` / `min-w-[600px]`) for narrow viewports.
-- **Color-Blind Safety:** Semantic hues (emerald `#10b981`, amber `#f59e0b`, rose `#f43f5e`, cyan `#22d3ee`) are always paired with icons, diagonal/cross-hatch CSS patterns (`.pattern-safe`, `.pattern-warn`, `.pattern-danger`), or explicit text labels.
+- **Color-Blind Safety:** Semantic hues (SyncLoad teal `#18B6A4`, amber `#f59e0b`, rose `#f43f5e`, SyncLoad electric cyan `#20C4E8`) are always paired with icons, diagonal/cross-hatch CSS patterns (`.pattern-safe`, `.pattern-warn`, `.pattern-danger`), or explicit text labels.
 
 ---
 
@@ -136,7 +136,7 @@ Verified `npm run build` (`vite v8.4.1`) asset breakdown:
 
 ## 5. Privacy, Data Boundaries & Input Safeguards
 
-- **Synthetic Demo Accounts Only:** No real user authentication, credentials, passwords, or PII exist in the app. Role switching (`HOD Radar`, `Faculty`, `Student`) toggles among deterministic synthetic profiles generated from seed `20260501`.
+- **Synthetic Demo Accounts (Simulation Mode):** Role switching (`HOD Overview`, `Faculty`, `Student`) in Simulation Mode toggles among deterministic synthetic profiles generated from seed `20260501`. Live Data Mode enforces Google Sign-In and Firestore RBAC rules.
 - **Local-Only Data Residency:** Schedule edits, student effort logs, and settings stay strictly inside the user's own browser (`localStorage["cwr_state_v1"]`). Zero analytics or telemetry calls leave the browser.
 - **Bounded Validation Against Oversized Inputs:** CSV uploads are capped at **1 MB** raw file size and **`2,000` data rows** (`MAX_CSV_ROWS`). Persisted storage payloads are bounded at **`2,000` tasks** and **`10,000` logs**.
 - **Safe Rendering & Spreadsheet Export:** React escapes all text bindings (`dangerouslySetInnerHTML` and `innerHTML` are never used). Exported CSV cells beginning with `=`, `+`, `-`, `@`, tab, or carriage return are prefixed with a leading single quote (`'`) to neutralize spreadsheet formula execution.

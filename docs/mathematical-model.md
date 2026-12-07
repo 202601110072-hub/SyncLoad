@@ -1,4 +1,4 @@
-# Crunch Week Radar — Mathematical Model & Optimization Specification
+# SyncLoad — Mathematical Model & Optimization Specification
 
 > Formal specification of every calculation implemented in `src/engine/` (zero React imports, deterministic TypeScript `strict: true`).  
 > All baseline figures below were verified against seed `20260501` (**CSE Semester 5 — Autumn 2026**, 60 students, 12 courses, 43 tasks, 3 initial logs).
@@ -23,7 +23,7 @@
 
 ## 2. Bayesian Shrinkage Effort Calibration (`src/engine/calibration.ts`)
 
-Faculty initial effort estimates $E_t$ often differ systematically from actual student completion times. Rather than adjusting estimates from a single noisy report, Crunch Week Radar calibrates each `(courseId, taskType)` pair independently using **empirical-Bayes shrinkage** toward a neutral prior of $1.0\times$.
+Faculty initial effort estimates $E_t$ often differ systematically from actual student completion times. Rather than adjusting estimates from a single noisy report, SyncLoad calibrates each `(courseId, taskType)` pair independently using **empirical-Bayes shrinkage** toward a neutral prior of $1.0\times$.
 
 ### 2.1 Log Filtering
 For a pair $(c, \tau)$, consider only valid logs $\ell$ matching a task $t$ with $(c_t, \tau_t) = (c, \tau)$ where:

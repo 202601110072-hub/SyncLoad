@@ -1,6 +1,6 @@
-# Crunch Week Radar 2.0 — Testing & Verification Report
+# SyncLoad — Testing & Verification Report
 
-> Evidence-based verification summary for **Crunch Week Radar 2.0**.  
+> Evidence-based verification summary for **SyncLoad** (*Intelligent Academic Workload Optimization Platform*).  
 > Every automated result below was executed directly against the repository codebase. Items requiring an interactive browser session, Google Sign-In popup, or live screenshot capture are explicitly listed under [Manual Verification Checklist](#5-manual-verification-checklist).
 
 ---
@@ -37,7 +37,7 @@ All 59 tests execute against the pure TypeScript engine (`src/engine/`) with zer
 | **8** | Headline metrics computation | **2** | Safe zeroed metrics on empty task sets; dynamic recomputation on `weeklyCapHours` changes. |
 | **9** | Persisted `localStorage` payload validation | **4** | Valid payload acceptance; version/date/course/effort/duplicate rejection; orphaned log cleanup; safe fallback for invalid active demo IDs. |
 
-### 2.2 Crunch Week Radar 2.0 Suite (`src/engine/v2.test.ts` — 11 tests)
+### 2.2 SyncLoad Live Data & Intelligence Suite (`src/engine/v2.test.ts` — 11 tests)
 
 | Suite Name | Tests | Key Behaviors Verified |
 | :--- | :---: | :--- |

@@ -121,7 +121,7 @@ export function WorkloadDistributionChart({
             {activeInfo.isHiddenCrunch && (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-300">
                 <OctagonAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                Hidden crunch ({activeInfo.studentsOverCap} over cap)
+                Hidden overload ({activeInfo.studentsOverCap} over cap)
               </span>
             )}
           </div>

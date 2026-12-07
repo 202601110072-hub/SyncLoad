@@ -9,7 +9,7 @@ interface EmptyRadarStateProps {
 }
 
 /**
- * Refined architectural radar empty state with inline precision SVG geometry.
+ * Refined architectural balance empty state with inline precision SVG geometry.
  */
 export function EmptyRadarState({
   title,
@@ -20,9 +20,9 @@ export function EmptyRadarState({
 }: EmptyRadarStateProps) {
   const strokeColor =
     tone === 'emerald'
-      ? '#10b981'
+      ? '#18B6A4'
       : tone === 'cyan'
-        ? '#22d3ee'
+        ? '#20C4E8'
         : '#64748b';
 
   return (
@@ -39,28 +39,29 @@ export function EmptyRadarState({
         aria-hidden="true"
         className="shrink-0"
       >
-        <circle cx="36" cy="36" r="30" stroke="rgba(148,163,184,0.14)" strokeWidth="1" />
-        <circle
-          cx="36"
-          cy="36"
-          r="21"
-          stroke="rgba(148,163,184,0.2)"
-          strokeWidth="1"
-          strokeDasharray="3 3"
+        <rect
+          x="14"
+          y="16"
+          width="44"
+          height="40"
+          rx="10"
+          stroke="rgba(148,163,184,0.18)"
+          strokeWidth="1.25"
         />
-        <circle cx="36" cy="36" r="12" stroke={strokeColor} strokeOpacity="0.45" strokeWidth="1.25" />
-        <line x1="36" y1="6" x2="36" y2="66" stroke="rgba(148,163,184,0.12)" strokeWidth="1" />
-        <line x1="6" y1="36" x2="66" y2="36" stroke="rgba(148,163,184,0.12)" strokeWidth="1" />
+        <line x1="25" y1="11" x2="25" y2="20" stroke="rgba(148,163,184,0.28)" strokeWidth="2" strokeLinecap="round" />
+        <line x1="47" y1="11" x2="47" y2="20" stroke="rgba(148,163,184,0.28)" strokeWidth="2" strokeLinecap="round" />
+        <line x1="22" y1="26" x2="50" y2="26" stroke="rgba(148,163,184,0.14)" strokeWidth="1" />
+        <circle cx="36" cy="40" r="10" stroke={strokeColor} strokeOpacity="0.45" strokeWidth="1.35" />
         {tone === 'emerald' ? (
           <path
-            d="M31 36.2L34.4 39.6L41.5 32.5"
-            stroke="#10b981"
+            d="M31.5 40.2L34.6 43.3L41 36.9"
+            stroke="#18B6A4"
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
         ) : (
-          <circle cx="36" cy="36" r="3" fill={strokeColor} />
+          <circle cx="36" cy="40" r="2.75" fill={strokeColor} />
         )}
       </svg>
       <div className="space-y-1">
@@ -77,12 +78,12 @@ export function EmptyRadarState({
 /**
  * Polished skyline skeleton rendered briefly while the WebGL viewport initializes.
  */
-export function SkylineViewportSkeleton({ label = 'Initializing 3D radar...' }: { label?: string }) {
+export function SkylineViewportSkeleton({ label = 'Initializing 3D skyline...' }: { label?: string }) {
   const heights = [18, 34, 38, 28, 22, 74, 24, 42, 78, 18, 66, 30, 52, 20, 14, 46];
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between bg-[#020617] p-6"
+      className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between bg-[#070D1D] p-6"
     >
       <div className="flex items-center justify-between">
         <div className="cwr-skeleton h-7 w-56 rounded-lg" />

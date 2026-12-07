@@ -22,9 +22,12 @@ import { WeekDrilldownDrawer } from './components/views/WeekDrilldownDrawer';
 import { StudentCurveModal } from './components/views/StudentCurveModal';
 import { SettingsModal } from './components/views/SettingsModal';
 import { GuidedDemoOverlay } from './components/GuidedDemoOverlay';
+import { SyncLoadLogo } from './components/SyncLoadLogo';
+import { AboutBrandModal } from './components/AboutBrandModal';
+import { BRAND } from './config/brand';
 
 const NAV_ITEMS: { id: Role; label: string }[] = [
-  { id: 'hod', label: 'HOD Radar' },
+  { id: 'hod', label: 'HOD Overview' },
   { id: 'faculty', label: 'Faculty' },
   { id: 'student', label: 'Student' },
   { id: 'data', label: 'Data & CSV' },
@@ -61,6 +64,7 @@ export default function App() {
   } = useRadarStore();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
 
   useEffect(() => {
     if (!isFirebaseConfigured) {
@@ -126,36 +130,16 @@ export default function App() {
       </a>
 
       {/* Refined Sticky 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/70 bg-[#020617]/95">
+      <header className="sticky top-0 z-30 border-b border-slate-800/75 bg-[#070D1D]/95">
         <div className="mx-auto flex h-16 max-w-[1380px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
           {/* Zone 1: Single-line Brand Wordmark */}
           <button
             type="button"
             onClick={() => setActiveRole('hod')}
-            className="group inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg py-1 text-left transition-opacity duration-200 hover:opacity-90"
+            aria-label={`${BRAND.name} — ${BRAND.subtitle}`}
+            className="group inline-flex shrink-0 items-center whitespace-nowrap rounded-lg py-1 text-left transition-opacity duration-200 hover:opacity-90"
           >
-            <svg
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
-              className="shrink-0 text-cyan-400"
-            >
-              <circle cx="12" cy="12" r="9.5" stroke="currentColor" strokeOpacity="0.3" strokeWidth="1.5" />
-              <path
-                d="M12 2.5A9.5 9.5 0 0 1 21.5 12"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-              />
-              <circle cx="12" cy="12" r="5" stroke="currentColor" strokeOpacity="0.55" strokeWidth="1.35" />
-              <line x1="12" y1="12" x2="17.8" y2="6.2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-              <circle cx="12" cy="12" r="1.75" fill="currentColor" />
-            </svg>
-            <span className="text-[15px] font-semibold tracking-[-0.025em] text-slate-50">
-              Crunch Week Radar
-            </span>
+            <SyncLoadLogo variant="compact" surface="dark" size="md" />
           </button>
 
           {/* Zone 2: Clean Native Role Switcher */}
@@ -181,7 +165,7 @@ export default function App() {
                   {active && (
                     <span
                       aria-hidden="true"
-                      className="absolute inset-x-3 -bottom-[13px] h-[2px] rounded-full bg-gradient-to-r from-cyan-400 to-cyan-500 shadow-[0_0_10px_rgba(34,211,238,0.65)]"
+                      className="absolute inset-x-3 -bottom-[13px] h-[2px] rounded-full bg-[#20C4E8]"
                     />
                   )}
                 </button>
@@ -194,13 +178,13 @@ export default function App() {
             <button
               type="button"
               onClick={() => (demoActive ? stopGuidedDemo() : startGuidedDemo())}
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold transition-all duration-300 ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold transition-colors duration-200 ${
                 demoActive
-                  ? 'border border-cyan-400/50 bg-cyan-400/12 text-cyan-200 hover:bg-cyan-400/20'
-                  : 'cwr-btn-secondary hover:border-cyan-400/45 hover:text-cyan-200'
+                  ? 'border border-[#20C4E8]/55 bg-[#20C4E8]/12 text-[#20C4E8] hover:bg-[#20C4E8]/20'
+                  : 'cwr-btn-secondary hover:border-[#20C4E8]/50 hover:text-white'
               }`}
             >
-              <Play className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+              <Play className="h-3.5 w-3.5 text-[#20C4E8]" aria-hidden="true" />
               {demoActive ? 'Stop Demo' : 'Guided Demo'}
             </button>
 
@@ -224,7 +208,7 @@ export default function App() {
         {mobileNavOpen && (
           <nav
             aria-label="Mobile role navigation"
-            className="border-t border-slate-800/70 bg-[#040917] px-4 py-3 md:hidden"
+            className="border-t border-slate-800/75 bg-[#091124] px-4 py-3 md:hidden"
           >
             <div className="grid grid-cols-2 gap-2">
               {NAV_ITEMS.map((item) => {
@@ -239,8 +223,8 @@ export default function App() {
                     }}
                     className={`min-h-[44px] rounded-xl px-3 py-2.5 text-xs font-medium transition-colors ${
                       active
-                        ? 'bg-gradient-to-b from-cyan-400 to-cyan-500 font-semibold text-slate-950'
-                        : 'border border-slate-800/80 bg-[#0b1326] text-slate-300 hover:text-white'
+                        ? 'bg-[#20C4E8] font-semibold text-[#101B35]'
+                        : 'border border-slate-800/80 bg-[#101B35] text-slate-300 hover:text-white'
                     }`}
                   >
                     {item.label}
@@ -271,25 +255,39 @@ export default function App() {
       </main>
 
       {/* Quiet Editorial Footer */}
-      <footer className="border-t border-slate-800/60 py-6 text-xs text-slate-500">
-        <div className="mx-auto flex max-w-[1380px] flex-col items-start justify-between gap-3 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
-          <p className="leading-relaxed">
-            {appMode === 'live'
-              ? 'Crunch Week Radar · Live Data Mode (Firebase Firestore + Google Sign-In RBAC) · Use synthetic codes when testing · Advisory scheduling tool'
-              : 'Crunch Week Radar · Simulation Mode (deterministic synthetic dataset, local browser storage) · Portable PostgreSQL migrations included in /database/migrations'}
-          </p>
-          <div className="flex items-center gap-5">
+      <footer className="border-t border-slate-800/65 py-6 text-xs text-slate-400">
+        <div className="mx-auto flex max-w-[1380px] flex-col items-start justify-between gap-4 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <SyncLoadLogo variant="compact" surface="dark" size="sm" />
+              <span className="text-slate-600" aria-hidden="true">·</span>
+              <span className="text-slate-300">{BRAND.tagline}</span>
+            </div>
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              {appMode === 'live'
+                ? `${BRAND.subtitle} · Live Data Mode (Firebase Firestore + Google Sign-In RBAC) · Advisory scheduling tool`
+                : `${BRAND.subtitle} · Simulation Mode (deterministic synthetic dataset, local browser storage)`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-5 text-slate-400">
+            <button
+              type="button"
+              onClick={() => setAboutOpen(true)}
+              className="whitespace-nowrap transition-colors hover:text-white"
+            >
+              About {BRAND.name}
+            </button>
             <button
               type="button"
               onClick={() => setActiveRole('data')}
-              className="transition-colors hover:text-slate-200"
+              className="whitespace-nowrap transition-colors hover:text-white"
             >
               Import &amp; Settings
             </button>
             <button
               type="button"
               onClick={() => resetDemoData()}
-              className="transition-colors hover:text-slate-200"
+              className="whitespace-nowrap transition-colors hover:text-white"
             >
               Reset Simulation
             </button>
@@ -326,6 +324,8 @@ export default function App() {
 
       <SettingsModal />
 
+      <AboutBrandModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+
       {/* 90-second Guided Demo overlay */}
       <GuidedDemoOverlay />
 
@@ -338,18 +338,18 @@ export default function App() {
             demoActive ? 'bottom-40' : 'bottom-5'
           } ${
             toast.tone === 'success'
-              ? 'border-emerald-500/40 bg-[#051a15] text-emerald-100'
+              ? 'border-[#18B6A4]/45 bg-[#082221] text-teal-50'
               : toast.tone === 'warning'
                 ? 'border-amber-500/40 bg-[#1a1305] text-amber-100'
-                : 'border-slate-700/80 bg-[#0b1326] text-slate-100'
+                : 'border-slate-700/80 bg-[#101B35] text-slate-100'
           }`}
         >
           {toast.tone === 'success' ? (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#18B6A4]" aria-hidden="true" />
           ) : toast.tone === 'warning' ? (
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
           ) : (
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" aria-hidden="true" />
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#20C4E8]" aria-hidden="true" />
           )}
           <span className="flex-1 leading-relaxed">{toast.text}</span>
           <button

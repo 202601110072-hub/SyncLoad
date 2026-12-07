@@ -352,16 +352,16 @@ export function HodView() {
             )}
           </p>
           <h1 className="text-3xl font-semibold tracking-[-0.03em] text-slate-50 sm:text-[2.15rem] sm:leading-[1.12]">
-            Department Workload Radar
+            Department Workload Overview
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Scene Tabs */}
           <div
-            className="flex items-center gap-0.5 rounded-xl border border-slate-800/80 bg-[#070e20] p-1"
+            className="flex items-center gap-0.5 rounded-xl border border-slate-800/80 bg-[#0D162C] p-1"
             role="tablist"
-            aria-label="HOD radar visualization"
+            aria-label="HOD workload visualization"
           >
             <button
               type="button"
@@ -844,7 +844,7 @@ export function HodView() {
                           ) : (
                             <span className="inline-flex items-center gap-1.5 text-slate-300">
                               <OctagonAlert className="h-3.5 w-3.5 shrink-0 text-rose-400/80" aria-hidden="true" />
-                              Cohort crunch
+                              Cohort overload
                             </span>
                           )}
                         </td>

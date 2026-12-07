@@ -358,7 +358,7 @@ export function FacultyView() {
         </label>
       </div>
 
-      {/* Main 2-column split: Composer + Live Clash Radar */}
+      {/* Main 2-column split: Composer + Live Clash Check */}
       <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
         {/* Left: Deadline composer form */}
         <form

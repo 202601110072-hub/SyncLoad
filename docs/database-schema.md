@@ -1,6 +1,6 @@
-# Crunch Week Radar 2.0 — Database Schema & Security Architecture
+# SyncLoad — Database Schema & Security Architecture
 
-Crunch Week Radar 2.0 supports a **dual storage architecture**:
+**SyncLoad** (*Intelligent Academic Workload Optimization Platform*) supports a **dual storage architecture**:
 
 1. **Live Data Mode (Active in AI Studio):** Firebase Firestore (`ai-studio-crunchweekradar-ccebdff0-d4eb-4572-b6e3-ebac7e443212`, project `gen-lang-client-0546947889`) with Firebase Authentication (Google Sign-In) and server-enforced security rules in `/firestore.rules` derived from `/firebase-blueprint.json`.
 2. **Portable Relational SQL Migrations (External Supabase / PostgreSQL Deployment):** Full PostgreSQL DDL, Row-Level Security (RLS) policies, and optional synthetic seed files in `/database/migrations/`:

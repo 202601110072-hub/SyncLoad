@@ -1,4 +1,4 @@
--- Crunch Week Radar 2.0 — Migration 001: Initial Relational Schema (PostgreSQL / Supabase)
+-- SyncLoad — Migration 001: Initial Relational Schema (PostgreSQL / Supabase)
 -- Run in order: 001_initial_schema.sql -> 002_rls_policies.sql -> (optional) 003_seed_synthetic_demo.sql
 -- Safe to run on PostgreSQL 15+ / Supabase managed Postgres.
 

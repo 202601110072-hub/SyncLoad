@@ -3,21 +3,21 @@ import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
-// Strict slate-950 / cyan / emerald / amber / refined rose color-blind-safe palette
+// SyncLoad color-blind-safe palette: Midnight Navy / Electric Cyan / Teal / Amber / Refined Rose
 export const SCENE_COLORS = {
-  bg: '#020617',
-  fog: '#020617',
-  floor: '#03081a',
-  plinth: '#0f172a',
-  plinthSelected: '#22d3ee',
-  safeLow: new THREE.Color('#059669'), // deep emerald
-  safeHigh: new THREE.Color('#10b981'), // healthy emerald
+  bg: '#070D1D',
+  fog: '#070D1D',
+  floor: '#091124',
+  plinth: '#101B35',
+  plinthSelected: '#20C4E8',
+  safeLow: new THREE.Color('#118A7C'), // deep balanced teal
+  safeHigh: new THREE.Color('#18B6A4'), // SyncLoad teal
   caution: new THREE.Color('#f59e0b'), // amber
   danger: new THREE.Color('#f43f5e'), // refined rose
   dangerPeak: new THREE.Color('#fb7185'), // luminous rose highlight
-  accent: new THREE.Color('#22d3ee'), // soft electric cyan
-  accentDeep: new THREE.Color('#06b6d4'), // deep cyan-teal
-  slateDim: new THREE.Color('#1e293b'),
+  accent: new THREE.Color('#20C4E8'), // SyncLoad electric cyan
+  accentDeep: new THREE.Color('#149FC0'), // deep cyan
+  slateDim: new THREE.Color('#1b2a4a'),
   ghost: '#fb7185',
 } as const;
 

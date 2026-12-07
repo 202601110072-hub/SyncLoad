@@ -1,4 +1,4 @@
-# Crunch Week Radar 2.0 — Firestore Security Specification
+# SyncLoad — Firestore Security Specification
 
 ## 1. Core Data & Authorization Invariants
 1. **Default Deny:** Unmatched paths deny all read and write access.
