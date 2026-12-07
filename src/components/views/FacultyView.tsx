@@ -43,6 +43,10 @@ const EFFORT_PRESETS = [2, 4, 6, 8, 12];
 
 export function FacultyView() {
   const {
+    appMode,
+    authUser,
+    userProfile,
+    liveBusy,
     faculty,
     courses,
     students,
@@ -53,21 +57,25 @@ export function FacultyView() {
     activeFacultyId,
     facultyDraft,
     setActiveFacultyId,
+    setActiveRole,
+    setAppMode,
     updateFacultyDraft,
     resetFacultyDraft,
     loadTaskIntoDraft,
     publishTask,
+    publishTaskLive,
     deleteTask,
+    deleteTaskLive,
     showToast,
   } = useRadarStore();
 
   const [formError, setFormError] = useState<string | null>(null);
   const [rejectedSuggestionNote, setRejectedSuggestionNote] = useState(false);
 
-  const activeFaculty = faculty.find((f) => f.id === activeFacultyId) ?? faculty[0];
+  const activeFaculty = faculty.find((f) => f.id === activeFacultyId) ?? faculty[0] ?? null;
   const facultyCourses = useMemo(
-    () => courses.filter((c) => c.facultyId === activeFaculty.id),
-    [courses, activeFaculty.id],
+    () => (activeFaculty ? courses.filter((c) => c.facultyId === activeFaculty.id) : []),
+    [courses, activeFaculty],
   );
 
   // Include selected draft course even if switched via Edit from HOD drilldown
@@ -206,7 +214,15 @@ export function FacultyView() {
     [courses],
   );
 
-  const handlePublish = (e: React.FormEvent) => {
+  const selectedCourseObj = courseById.get(facultyDraft.courseId);
+  const canPublishDraft =
+    appMode === 'simulation' ||
+    userProfile?.role === 'hod' ||
+    (userProfile?.role === 'faculty' &&
+      Boolean(userProfile.linkedCode) &&
+      selectedCourseObj?.facultyId === userProfile.linkedCode);
+
+  const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     const title = facultyDraft.title.trim();
     if (title.length < 2) {
@@ -225,10 +241,16 @@ export function FacultyView() {
       setFormError('Estimated effort must be between 0.5 and 80 hours.');
       return;
     }
+    if (!canPublishDraft) {
+      setFormError(
+        'Read-only in Live Data Mode: only an HOD or the faculty account linked to this subject can publish deadlines.',
+      );
+      return;
+    }
     setFormError(null);
     setRejectedSuggestionNote(false);
 
-    const saved = publishTask({
+    const payload = {
       id: facultyDraft.id ?? undefined,
       courseId: facultyDraft.courseId,
       title,
@@ -239,10 +261,14 @@ export function FacultyView() {
       lockedReason: facultyDraft.movable
         ? undefined
         : facultyDraft.lockedReason || 'Locked by faculty',
-    });
+    };
+
+    const saved =
+      appMode === 'live' ? await publishTaskLive(payload) : publishTask(payload);
+    if (!saved) return;
 
     showToast(
-      `${facultyDraft.id ? 'Updated' : 'Published'} "${saved.title}" due ${formatShortDate(saved.dueDate)} (Week ${getWeekIndex(saved.dueDate, settings.semesterStartDate)}).`,
+      `${facultyDraft.id ? 'Updated' : 'Published'} "${saved.title}" due ${formatShortDate(saved.dueDate)} (Week ${getWeekIndex(saved.dueDate, settings.semesterStartDate)})${appMode === 'live' ? ' — saved to Firestore' : ''}.`,
       'success',
     );
   };
@@ -256,16 +282,53 @@ export function FacultyView() {
     );
   };
 
+  if (!activeFaculty || courses.length === 0) {
+    return (
+      <div className="rounded-2xl border border-slate-800/80 bg-[#070f21] p-8 text-center space-y-3">
+        <h1 className="text-xl font-semibold text-slate-50">
+          {appMode === 'live' && !authUser
+            ? 'Sign in to check and publish live deadlines'
+            : 'No faculty or subjects loaded in Live Data Mode'}
+        </h1>
+        <p className="mx-auto max-w-lg text-xs leading-relaxed text-slate-400">
+          {appMode === 'live' && !authUser
+            ? 'Use Sign In with Google in the bar above to run clash checks against your live Firestore database.'
+            : 'Import Faculty and Subjects CSVs (or load the 10-document starter sample) in Data & CSV before publishing deadlines.'}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+          {appMode === 'live' && authUser && (
+            <button
+              type="button"
+              onClick={() => setActiveRole('data')}
+              className="rounded-xl bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300"
+            >
+              Open CSV Importer
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setAppMode('simulation')}
+            className="rounded-xl border border-slate-700 bg-[#0b152a] px-4 py-2 text-xs font-medium text-slate-200 hover:border-cyan-400/50"
+          >
+            Explore in Simulation Mode
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const maxSpread = Math.max(0.1, ...spreadPoints.map((p) => p.hours));
   const peakDelta = clash.resultingPeakWeeklyLoad - clash.baselinePeakWeeklyLoad;
 
   return (
     <div className="space-y-7">
-      {/* Header & demo faculty account selector */}
+      {/* Header & faculty account selector */}
       <div className="flex flex-col gap-5 border-b border-slate-800/70 pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5">
           <p className="text-xs font-medium text-slate-400">
-            Faculty Demo Account · Advisory live clash check before publishing
+            {appMode === 'live'
+              ? `Live Data Mode · Verified role: ${userProfile?.role ?? 'viewer'}${canPublishDraft ? ' · Can publish to selected subject' : ' · Read-only clash check for this subject'}`
+              : 'Simulation Demo Account · Advisory live clash check before publishing'}
           </p>
           <h1 className="text-3xl font-semibold tracking-[-0.03em] text-slate-50 sm:text-[2.15rem] sm:leading-[1.12]">
             Publish &amp; Check Deadlines
@@ -968,11 +1031,31 @@ export function FacultyView() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => deleteTask(t.id)}
-                            disabled={!t.movable}
+                            onClick={() =>
+                              appMode === 'live'
+                                ? void deleteTaskLive(t.id)
+                                : deleteTask(t.id)
+                            }
+                            disabled={
+                              liveBusy ||
+                              (appMode === 'simulation'
+                                ? !t.movable
+                                : userProfile?.role === 'hod'
+                                  ? false
+                                  : !(
+                                      userProfile?.role === 'faculty' &&
+                                      Boolean(userProfile.linkedCode) &&
+                                      course?.facultyId === userProfile.linkedCode &&
+                                      t.movable
+                                    ))
+                            }
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-500/15 hover:text-rose-400 disabled:cursor-not-allowed disabled:opacity-30"
                             aria-label={`Delete ${t.title}`}
-                            title={!t.movable ? 'Fixed exam cannot be deleted' : 'Delete task'}
+                            title={
+                              !t.movable && userProfile?.role !== 'hod'
+                                ? 'Fixed assessment cannot be deleted'
+                                : 'Delete task'
+                            }
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>

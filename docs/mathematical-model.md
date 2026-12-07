@@ -218,3 +218,23 @@ For any candidate schedule over all 16 weeks and all $|S|$ students, let:
 ### 7.5 Known Modeling Trade-Offs
 - **Greedy vs. Exact Solver:** A greedy heuristic finds rapid, explainable, deterministic improvements with monotonic step-by-step relief, but does not guarantee a global optimum on arbitrary dense schedules (unlike an integer linear program).
 - **Calendar-Day Spreading:** Lead-up spreading distributes effort over calendar days including weekends prior to a due date; future work could allow department-configurable weekend weight attenuation.
+
+### 7.6 Unresolvable Constraint Diagnostics (`unresolvableConstraints`)
+After the greedy loop terminates, `flattenPeaks` inspects every remaining week where $O(w) > 0$ or $P(w) > K_{\text{week}} + \varepsilon$ without altering the underlying optimization heuristic:
+- Locked tasks (`movable === false`) contributing to overloaded weeks are emitted with `constraintType: 'locked'` and their explicit `lockedReason`.
+- Remaining overloaded weeks are classified as:
+  - `'move_budget_reached'` when the solver hit `maxMoves` before relieving the week,
+  - `'locked'` when every contributing assessment in that week is fixed,
+  - `'window_exhausted'` when no valid weekday, non-holiday, in-term candidate dates exist within $\pm \Delta_{\max}$,
+  - `'no_improving_slot'` when every valid candidate shift worsens or ties the global lexicographic objective elsewhere.
+
+Each accepted `OptimizerMove` also records `originalWeekPeakHours`, `proposedWeekPeakHours`, `constraintsChecked`, and `feasible: true` so coordinators can audit every shift before approving live database writes.
+
+---
+
+## 8. Four-Tier Deadline Intelligence (`src/engine/intelligence.ts`)
+
+Every academic week is classified deterministically into `low`, `moderate`, `high`, or `critical` risk based on peak ratio $P(w) / K_{\text{week}}$, share of enrolled students over cap, concurrent due-date counts, subject-wise deadline clustering ($\ge 2$ due dates in the same subject), faculty concentration ($\ge 2$ due dates by the same instructor), and hidden elective crunch flags (`isHiddenCrunch`).
+
+Every risk classification returns transparent plain-language `factors[]` and carries an explicit disclaimer (`RISK_DISCLAIMER`): classifications are **deterministic analytical indicators** derived from estimated task effort, lead-up ramp overlap, and configured caps — not guaranteed outcome predictions.
+

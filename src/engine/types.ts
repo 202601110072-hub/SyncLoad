@@ -230,6 +230,22 @@ export interface OptimizerMove {
   excessReductionHours: number;
   reason: string;
   metricsAfter: HeadlineMetrics;
+  originalWeekPeakHours?: number;
+  proposedWeekPeakHours?: number;
+  constraintsChecked?: string[];
+  feasible?: boolean;
+}
+
+export interface UnresolvableConstraint {
+  scope: 'task' | 'week';
+  id: string;
+  label: string;
+  reason: string;
+  constraintType:
+    | 'locked'
+    | 'window_exhausted'
+    | 'no_improving_slot'
+    | 'move_budget_reached';
 }
 
 export interface FlattenResult {
@@ -241,6 +257,7 @@ export interface FlattenResult {
   beforeReport: SemesterLoadReport;
   afterReport: SemesterLoadReport;
   improved: boolean;
+  unresolvableConstraints?: UnresolvableConstraint[];
 }
 
 export interface DepartmentData {

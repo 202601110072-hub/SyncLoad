@@ -1,15 +1,15 @@
 # Crunch Week Radar — System Architecture
 
-> Architectural reference for **Crunch Week Radar** (100% client-side, offline-capable React 19 + TypeScript + Vite 8 + React Three Fiber web application).  
-> Live Demo: [https://crunchweekradar.netlify.app](https://crunchweekradar.netlify.app) · Repo: [https://github.com/202601110072-hub/Crunch-Week-Radar](https://github.com/202601110072-hub/Crunch-Week-Radar)
+> Architectural reference for **Crunch Week Radar 2.0** (React 19 + TypeScript + Vite 8 + React Three Fiber + Firebase Firestore/Auth dual-mode web application).  
+> Live Demo: [https://crunchweekradar.netlify.app](https://crunchweekradar.netlify.app) · Repo: [https://github.com/202601110072-hub/Crunch-Week-Radar](https://github.com/202601110072-hub/Crunch-Week-Radar) · Schema Reference: [database-schema.md](database-schema.md)
 
 ---
 
 ## 1. Architectural Principles
 
-1. **Zero-Backend Static SPA** — The application compiles to static HTML, CSS, and JavaScript inside `dist/`. No server runtime, API keys, external databases, or AI/LLM endpoints are called at runtime.
-2. **Pure TypeScript Mathematical Core (`src/engine/`)** — All scheduling, ramp spreading, calibration, clash checking, greedy optimization, CSV validation, and persistence validation reside in `src/engine/` with **zero React, DOM, or WebGL imports**. This guarantees deterministic behavior, straightforward unit testing under Node (`vitest`), and strict separation of concerns.
-3. **Unidirectional Derived State** — Raw mutable inputs (`tasks`, `logs`, `settings`) live in a single Zustand v5 store (`src/store/useRadarStore.ts`). All reports, calibration maps, and headline metrics (`report`, `headlineMetrics`) are deterministically derived from those inputs rather than manually patched.
+1. **Strictly Isolated Dual Modes** — **Simulation Mode** runs 100% offline against the deterministic synthetic seed (`cwr_state_v1` in `localStorage`). **Live Data Mode** connects to the provisioned Firebase Firestore database with Google Sign-In (`signInWithPopup`) and server-enforced RBAC rules (`/firestore.rules`). In-memory snapshots isolate both modes so synthetic and live datasets never mix. Portable PostgreSQL / Supabase SQL migrations are also included in `/database/migrations/` for external relational hosting.
+2. **Pure TypeScript Mathematical Core (`src/engine/`)** — All scheduling, ramp spreading, calibration, clash checking, greedy optimization, live relational adaptation, 7-table CSV validation, multi-facet analytics, 4-tier deadline intelligence, and persistence validation reside in `src/engine/` with **zero React, DOM, or WebGL imports**. This guarantees deterministic behavior and fast headless Node unit testing (`vitest`, **59/59** tests).
+3. **Unidirectional Derived State & Human-Approved Live Writes** — Raw mutable inputs live in a single Zustand v5 store (`src/store/useRadarStore.ts`). All reports, metrics, risk tiers, and analytics summaries are deterministically derived. In Live Data Mode, Flatten Peaks **never** auto-modifies database deadlines; verified HOD users must explicitly confirm updates via an accessible approval dialog that writes an immutable audit record to `optimization_proposals`.
 4. **Deferred 3D Rendering & Graceful Degradation** — All three WebGL viewports (`SemesterSkyline3D`, `StudentConstellation3D`, `FacultyPreview3D`) are lazy-loaded via `React.lazy` + `Suspense`, isolated inside React `ErrorBoundary` components, and backed by an accessible 2D fallback whenever WebGL is unavailable.
 
 ---
@@ -76,6 +76,15 @@
 | `metrics.ts` | Computes headline KPIs directly from `SemesterLoadReport`. | `computeHeadlineMetrics` |
 | `csv.ts` | RFC 4180 CSV parser preserving exact 1-based physical starting line numbers across blank lines and multiline quoted fields; Zod row validation; advisory non-blocking warnings; downloadable template generator; spreadsheet formula-injection guard on export. | `importTasksFromCsv`, `exportTasksToCsv`, `generateCsvTemplate`, `MAX_CSV_ROWS = 2000` |
 | `persistence.ts` | Pure Zod validator for serialized `localStorage` payloads. Rejects corrupt versions, malformed dates, unknown `courseId`s, duplicate task IDs, or out-of-range settings; drops orphaned logs; resets invalid active demo account IDs to safe defaults. | `validatePersistedPayload`, `MAX_PERSISTED_TASKS = 2000`, `MAX_PERSISTED_LOGS = 10000` |
+| `liveAdapter.ts` | Pure relational adapter mapping the 7 academic tables (`students`, `faculty`, `subjects`, `enrollments`, `assignments`, `deadlines`, `workload_records`) to core engine types, tracking unscheduled assignments, and providing a compact 10-document starter dataset. | `adaptLiveDatasetToEngine`, `buildCompactStarterBundle`, `countLiveRecords` |
+| `multiCsv.ts` | Strict 7-entity CSV import validator with auto-detected & custom column mapping, exact physical line numbers, type/date validation, in-file & DB duplicate checks (`allowUpdateExisting`), full foreign-key verification, and downloadable templates. | `validateEntityCsv`, `detectColumnMapping`, `ENTITY_IMPORT_SPECS`, `ORDERED_IMPORT_ENTITIES` |
+| `analytics.ts` | Multi-facet academic filter slicing (`department`, `semester`, `section`, `subject`, `week`, `faculty`) recomputed through the real engine, plus concentration bands, faculty distribution, subject load, and collision detection. | `applyAnalyticsFilters`, `computeAcademicAnalytics`, `extractFilterOptions` |
+| `intelligence.ts` | Deterministic 4-tier deadline risk engine (`low`, `moderate`, `high`, `critical`) surfacing subject clustering, faculty concentration, hidden elective crunches, explicit contributing factors, and an analytical indicator disclaimer. | `computeDeadlineIntelligence`, `RISK_DISCLAIMER` |
+
+### 3.1b Live Database Client (`src/lib/`)
+
+- `src/lib/firebase.ts`: Initializes Firebase app, Auth (`GoogleAuthProvider`), and Firestore with explicit named database `getFirestore(app, firebaseConfig.firestoreDatabaseId)`, startup `testConnection()` probe, structured `FirestoreErrorInfo` logger (`handleFirestoreError`), and friendly offline/quota/permission message formatting.
+- `src/lib/liveDb.ts`: Bounded one-time `getDocs` loaders (`limit(500)` / `limit(1000)`), automatic student query scoping (`where('studentCode', '==', linkedCode)`), chunked FK-safe `writeBatch` imports (`<= 6` docs/batch for FK-validated collections to stay under Firestore's 20 rule-lookup cap per batch), HOD role assignment helpers, and human-approved Flatten Peaks persistence with immutable `optimization_proposals` audit entries.
 
 ### 3.2 Store & State Synchronization (`src/store/useRadarStore.ts`)
 

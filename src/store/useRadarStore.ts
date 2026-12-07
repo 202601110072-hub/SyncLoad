@@ -1,19 +1,34 @@
 import { create } from 'zustand';
 import {
+  DEFAULT_ANALYTICS_FILTERS,
   STORAGE_VERSION,
+  adaptLiveDatasetToEngine,
   addDays,
+  buildSimulationMetadata,
   computeHeadlineMetrics,
   computeSemesterLoad,
+  countLiveRecords,
+  emptyLiveDataset,
   flattenPeaks,
   generateSeedData,
+  getWeekIndex,
   validatePersistedPayload,
 } from '../engine';
 import type {
   ActualLog,
+  AnalyticsFilterState,
+  AppMode,
+  CompletionStatus,
   Course,
+  DatasetMetadataMaps,
+  DbAssignment,
+  DbDeadline,
   FacultyMember,
   FlattenResult,
   HeadlineMetrics,
+  LiveDatasetBundle,
+  LiveTableCounts,
+  OptimizationAuditRecord,
   Role,
   SemesterLoadReport,
   Settings,
@@ -21,6 +36,16 @@ import type {
   Task,
   TaskType,
 } from '../engine';
+import { formatFriendlyDbError, type ConnectivityState } from '../lib/firebase';
+import {
+  approveAndSaveFlattenProposal,
+  deleteAssignmentAndDeadline,
+  loadAllLiveData,
+  seedCompactStarterSample,
+  upsertAssignmentAndDeadline,
+  upsertStudentWorkloadLog,
+  type UserProfileDoc,
+} from '../lib/liveDb';
 
 export type SkylineMetricMode = 'peak' | 'average' | 'overloaded';
 export type HodSceneTab = 'skyline' | 'constellation';
@@ -56,8 +81,51 @@ export interface ToastMessage {
   text: string;
 }
 
+export type LiveSyncStatus = 'idle' | 'loading' | 'synced' | 'error' | 'offline';
+
+export interface AuthUserSummary {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  emailVerified: boolean;
+}
+
+interface SimulationSnapshot {
+  tasks: Task[];
+  logs: ActualLog[];
+  settings: Settings;
+  tasksMovedCount: number;
+  activeFacultyId: string;
+  activeStudentId: string;
+  facultyDraft: FacultyDraft;
+  lastAppliedUndoTasks: Task[] | null;
+  lastAppliedBeforeMetrics: HeadlineMetrics | null;
+  lastAppliedBeforeMovedCount: number;
+}
+
 export interface RadarState {
-  // Immutable catalog from deterministic seed config
+  // Mode & strict dataset isolation
+  appMode: AppMode;
+  datasetMeta: DatasetMetadataMaps;
+  unscheduledAssignmentsCount: number;
+  liveBundle: LiveDatasetBundle;
+  liveCounts: LiveTableCounts;
+  liveAudits: OptimizationAuditRecord[];
+  liveSyncStatus: LiveSyncStatus;
+  liveLastSyncedAt: string | null;
+  liveError: string | null;
+  liveConnectivity: ConnectivityState;
+  liveBusy: boolean;
+
+  // Firebase Auth & verified server RBAC profile (Live Data Mode)
+  authReady: boolean;
+  authUser: AuthUserSummary | null;
+  userProfile: UserProfileDoc | null;
+
+  // Multi-facet interactive academic analytics filters
+  analyticsFilters: AnalyticsFilterState;
+
+  // Active dataset catalog (deterministic seed in Simulation, Firestore in Live)
   departmentName: string;
   termLabel: string;
   faculty: FacultyMember[];
@@ -140,6 +208,24 @@ export interface RadarState {
   stopGuidedDemo: () => void;
   setDemoStep: (step: number) => void;
   setDemoPlaying: (playing: boolean) => void;
+
+  // Mode, auth, live Firestore & filter actions
+  setAppMode: (mode: AppMode) => void;
+  setAuthState: (user: AuthUserSummary | null, profile: UserProfileDoc | null, ready?: boolean) => void;
+  setLiveConnectivity: (state: ConnectivityState) => void;
+  refreshLiveDataset: (silent?: boolean) => Promise<void>;
+  seedLiveStarterSample: () => Promise<boolean>;
+  publishTaskLive: (task: Omit<Task, 'id'> & { id?: string }) => Promise<Task | null>;
+  deleteTaskLive: (taskId: string) => Promise<boolean>;
+  logActualHoursLive: (
+    taskId: string,
+    studentId: string,
+    hours: number,
+    completionStatus?: CompletionStatus,
+  ) => Promise<boolean>;
+  approveLiveFlattenProposal: (note?: string) => Promise<boolean>;
+  setAnalyticsFilters: (patch: Partial<AnalyticsFilterState>) => void;
+  resetAnalyticsFilters: () => void;
 
   // Persistence & feedback
   resetDemoData: (silent?: boolean) => void;
@@ -230,18 +316,14 @@ function safePersist(state: {
 }
 
 function computeDerived(
+  students: Student[],
+  courses: Course[],
   tasks: Task[],
   logs: ActualLog[],
   settings: Settings,
   tasksMovedCount: number,
 ) {
-  const report = computeSemesterLoad(
-    seed.students,
-    seed.courses,
-    tasks,
-    logs,
-    settings,
-  );
+  const report = computeSemesterLoad(students, courses, tasks, logs, settings);
   const metrics = computeHeadlineMetrics(report, tasksMovedCount);
   return { report, metrics };
 }
@@ -262,6 +344,8 @@ let initialMoved = persisted?.tasksMovedCount ?? 0;
 let initialDerived: ReturnType<typeof computeDerived>;
 try {
   initialDerived = computeDerived(
+    seed.students,
+    seed.courses,
     initialTasks,
     initialLogs,
     initialSettings,
@@ -280,12 +364,29 @@ try {
   };
   initialMoved = 0;
   initialDerived = computeDerived(
+    seed.students,
+    seed.courses,
     initialTasks,
     initialLogs,
     initialSettings,
     initialMoved,
   );
 }
+
+const initialSimMeta = buildSimulationMetadata(seed.students, seed.courses, initialTasks);
+const emptyBundle = emptyLiveDataset();
+let simSnapshot: SimulationSnapshot = {
+  tasks: initialTasks,
+  logs: initialLogs,
+  settings: initialSettings,
+  tasksMovedCount: initialMoved,
+  activeFacultyId: persisted?.activeFacultyId ?? 'FAC-2',
+  activeStudentId: persisted?.activeStudentId ?? 'STU-01',
+  facultyDraft: defaultDraft(initialSettings.semesterStartDate, 'CS302'),
+  lastAppliedUndoTasks: null,
+  lastAppliedBeforeMetrics: null,
+  lastAppliedBeforeMovedCount: 0,
+};
 
 let toastSeq = 1;
 
@@ -327,6 +428,8 @@ export function getActiveScheduleView(state: Pick<
 export const useRadarStore = create<RadarState>((set, get) => {
   const persistCurrent = () => {
     const s = get();
+    // Strict mode isolation: never write live database records into Simulation localStorage
+    if (s.appMode !== 'simulation') return;
     safePersist({
       tasks: s.tasks,
       logs: s.logs,
@@ -339,7 +442,91 @@ export const useRadarStore = create<RadarState>((set, get) => {
     });
   };
 
+  const projectLiveBundleIntoState = (
+    bundle: LiveDatasetBundle,
+    settings: Settings,
+    prevFacultyId: string,
+    prevStudentId: string,
+    profile: UserProfileDoc | null,
+  ) => {
+    const adapted = adaptLiveDatasetToEngine(bundle);
+    const derived = computeDerived(
+      adapted.students,
+      adapted.courses,
+      adapted.tasks,
+      adapted.logs,
+      settings,
+      0,
+    );
+
+    const nextFacultyId =
+      profile?.role === 'faculty' &&
+      profile.linkedCode &&
+      adapted.faculty.some((f) => f.id === profile.linkedCode)
+        ? profile.linkedCode
+        : adapted.faculty.some((f) => f.id === prevFacultyId)
+          ? prevFacultyId
+          : adapted.faculty[0]?.id ?? '';
+
+    const nextStudentId =
+      profile?.role === 'student' &&
+      profile.linkedCode &&
+      adapted.students.some((st) => st.id === profile.linkedCode)
+        ? profile.linkedCode
+        : adapted.students.some((st) => st.id === prevStudentId)
+          ? prevStudentId
+          : adapted.students[0]?.id ?? '';
+
+    const nextDraftCourse =
+      adapted.courses.find((c) => c.facultyId === nextFacultyId)?.id ??
+      adapted.courses[0]?.id ??
+      '';
+
+    return {
+      departmentName: adapted.departmentLabel,
+      termLabel: adapted.termLabel,
+      faculty: adapted.faculty,
+      courses: adapted.courses,
+      students: adapted.students,
+      tasks: adapted.tasks,
+      logs: adapted.logs,
+      tasksMovedCount: 0,
+      datasetMeta: adapted.meta,
+      unscheduledAssignmentsCount: adapted.unscheduledAssignmentsCount,
+      ...derived,
+      activeFacultyId: nextFacultyId,
+      activeStudentId: nextStudentId,
+      facultyDraft: defaultDraft(settings.semesterStartDate, nextDraftCourse),
+      flattenProposal: null,
+      flattenPreviewMode: 'current' as const,
+      proposalApplied: false,
+      lastAppliedUndoTasks: null,
+      lastAppliedBeforeMetrics: null,
+      lastAppliedBeforeMovedCount: 0,
+      selectedWeekIndex: null,
+      selectedStudentModalId: null,
+    };
+  };
+
   return {
+    appMode: 'simulation',
+    datasetMeta: initialSimMeta,
+    unscheduledAssignmentsCount: 0,
+    liveBundle: emptyBundle,
+    liveCounts: countLiveRecords(emptyBundle),
+    liveAudits: [],
+    liveSyncStatus: 'idle',
+    liveLastSyncedAt: null,
+    liveError: null,
+    liveConnectivity: 'checking',
+    liveBusy: false,
+
+    authReady: false,
+    authUser: null,
+    userProfile: null,
+
+    analyticsFilters: { ...DEFAULT_ANALYTICS_FILTERS },
+
     departmentName: seed.departmentName,
     termLabel: seed.termLabel,
     faculty: seed.faculty,
@@ -488,6 +675,8 @@ export const useRadarStore = create<RadarState>((set, get) => {
           : [...s.tasks, nextTask];
 
       const derived = computeDerived(
+        s.students,
+        s.courses,
         nextTasks,
         s.logs,
         s.settings,
@@ -496,6 +685,10 @@ export const useRadarStore = create<RadarState>((set, get) => {
 
       set({
         tasks: nextTasks,
+        datasetMeta:
+          s.appMode === 'simulation'
+            ? buildSimulationMetadata(s.students, s.courses, nextTasks)
+            : s.datasetMeta,
         ...derived,
         flattenProposal: null,
         flattenPreviewMode: 'current',
@@ -516,6 +709,8 @@ export const useRadarStore = create<RadarState>((set, get) => {
       const nextTasks = s.tasks.filter((t) => t.id !== taskId);
       const nextLogs = s.logs.filter((l) => l.taskId !== taskId);
       const derived = computeDerived(
+        s.students,
+        s.courses,
         nextTasks,
         nextLogs,
         s.settings,
@@ -524,6 +719,10 @@ export const useRadarStore = create<RadarState>((set, get) => {
       set({
         tasks: nextTasks,
         logs: nextLogs,
+        datasetMeta:
+          s.appMode === 'simulation'
+            ? buildSimulationMetadata(s.students, s.courses, nextTasks)
+            : s.datasetMeta,
         ...derived,
         flattenProposal: null,
         flattenPreviewMode: 'current',
@@ -540,11 +739,15 @@ export const useRadarStore = create<RadarState>((set, get) => {
       const s = get();
       const validIds = new Set(tasks.map((t) => t.id));
       const nextLogs = s.logs.filter((l) => validIds.has(l.taskId));
-      const derived = computeDerived(tasks, nextLogs, s.settings, 0);
+      const derived = computeDerived(s.students, s.courses, tasks, nextLogs, s.settings, 0);
       set({
         tasks,
         logs: nextLogs,
         tasksMovedCount: 0,
+        datasetMeta:
+          s.appMode === 'simulation'
+            ? buildSimulationMetadata(s.students, s.courses, tasks)
+            : s.datasetMeta,
         ...derived,
         flattenProposal: null,
         flattenPreviewMode: 'current',
@@ -568,6 +771,8 @@ export const useRadarStore = create<RadarState>((set, get) => {
       };
       const nextLogs = [...s.logs, newLog];
       const derived = computeDerived(
+        s.students,
+        s.courses,
         s.tasks,
         nextLogs,
         s.settings,
@@ -594,6 +799,8 @@ export const useRadarStore = create<RadarState>((set, get) => {
           : s.settings.leadDays,
       };
       const derived = computeDerived(
+        s.students,
+        s.courses,
         s.tasks,
         s.logs,
         nextSettings,
@@ -620,19 +827,25 @@ export const useRadarStore = create<RadarState>((set, get) => {
       );
 
       if (!result.improved) {
+        const unresolvableCount = result.unresolvableConstraints?.length ?? 0;
         set({
           flattenProposal: result,
           flattenPreviewMode: 'current',
           proposalApplied: false,
         });
         get().showToast(
-          'Schedule is already optimal within the current move window.',
+          unresolvableCount > 0
+            ? `No improving shift found — ${unresolvableCount} constraint note${unresolvableCount === 1 ? '' : 's'} explained below.`
+            : 'Schedule is already optimal within the current move window.',
           'info',
         );
         return result;
       }
 
-      if (autoApply) {
+      // Safety guard: never auto-modify live database deadlines
+      const shouldAutoApply = autoApply && s.appMode === 'simulation';
+
+      if (shouldAutoApply) {
         const nextMoved = s.tasksMovedCount + result.afterMetrics.tasksMoved;
         set((prev) => ({
           tasks: result.afterTasks,
@@ -659,7 +872,9 @@ export const useRadarStore = create<RadarState>((set, get) => {
           result.beforeMetrics.studentWeeksOverCap -
           result.afterMetrics.studentWeeksOverCap;
         get().showToast(
-          `Proposed ${result.moves.length} move${result.moves.length === 1 ? '' : 's'} (−${swSaved} overloaded student-wk${swSaved === 1 ? '' : 's'}). Review and click Apply to commit.`,
+          s.appMode === 'live'
+            ? `Proposed ${result.moves.length} move${result.moves.length === 1 ? '' : 's'} (−${swSaved} overloaded student-wk${swSaved === 1 ? '' : 's'}). Review and confirm HOD approval to save to database.`
+            : `Proposed ${result.moves.length} move${result.moves.length === 1 ? '' : 's'} (−${swSaved} overloaded student-wk${swSaved === 1 ? '' : 's'}). Review and click Apply to commit.`,
           'info',
         );
       }
@@ -675,6 +890,13 @@ export const useRadarStore = create<RadarState>((set, get) => {
 
     applyFlattenProposal: () => {
       const s = get();
+      if (s.appMode === 'live') {
+        get().showToast(
+          'Live deadlines require explicit HOD approval via the Review & Approve modal.',
+          'warning',
+        );
+        return;
+      }
       const prop = s.flattenProposal;
       if (!prop || !prop.improved || s.proposalApplied) return;
       const nextMoved = s.tasksMovedCount + prop.afterMetrics.tasksMoved;
@@ -705,9 +927,11 @@ export const useRadarStore = create<RadarState>((set, get) => {
 
     undoLastFlatten: () => {
       const s = get();
-      if (!s.lastAppliedUndoTasks) return;
+      if (!s.lastAppliedUndoTasks || s.appMode !== 'simulation') return;
       const restoredMoved = s.lastAppliedBeforeMovedCount;
       const derived = computeDerived(
+        s.students,
+        s.courses,
         s.lastAppliedUndoTasks,
         s.logs,
         s.settings,
@@ -729,7 +953,429 @@ export const useRadarStore = create<RadarState>((set, get) => {
       get().showToast('Restored deadlines prior to Flatten Peaks.', 'info');
     },
 
+    setAppMode: (mode) => {
+      const s = get();
+      if (s.appMode === mode) return;
+
+      if (mode === 'live') {
+        // Freeze Simulation snapshot cleanly before entering Live Data Mode
+        simSnapshot = {
+          tasks: s.tasks,
+          logs: s.logs,
+          settings: s.settings,
+          tasksMovedCount: s.tasksMovedCount,
+          activeFacultyId: s.activeFacultyId,
+          activeStudentId: s.activeStudentId,
+          facultyDraft: s.facultyDraft,
+          lastAppliedUndoTasks: s.lastAppliedUndoTasks,
+          lastAppliedBeforeMetrics: s.lastAppliedBeforeMetrics,
+          lastAppliedBeforeMovedCount: s.lastAppliedBeforeMovedCount,
+        };
+        const projected = projectLiveBundleIntoState(
+          s.liveBundle,
+          s.settings,
+          '',
+          '',
+          s.userProfile,
+        );
+        set({
+          appMode: 'live',
+          demoActive: false,
+          demoPlaying: false,
+          analyticsFilters: { ...DEFAULT_ANALYTICS_FILTERS },
+          ...projected,
+        });
+        if (s.userProfile && s.authUser?.emailVerified) {
+          void get().refreshLiveDataset(true);
+        }
+      } else {
+        // Restore Simulation snapshot strictly isolated from Live DB records
+        const derived = computeDerived(
+          seed.students,
+          seed.courses,
+          simSnapshot.tasks,
+          simSnapshot.logs,
+          simSnapshot.settings,
+          simSnapshot.tasksMovedCount,
+        );
+        set({
+          appMode: 'simulation',
+          departmentName: seed.departmentName,
+          termLabel: seed.termLabel,
+          faculty: seed.faculty,
+          courses: seed.courses,
+          students: seed.students,
+          tasks: simSnapshot.tasks,
+          logs: simSnapshot.logs,
+          settings: simSnapshot.settings,
+          tasksMovedCount: simSnapshot.tasksMovedCount,
+          datasetMeta: buildSimulationMetadata(seed.students, seed.courses, simSnapshot.tasks),
+          unscheduledAssignmentsCount: 0,
+          ...derived,
+          activeFacultyId: simSnapshot.activeFacultyId,
+          activeStudentId: simSnapshot.activeStudentId,
+          facultyDraft: simSnapshot.facultyDraft,
+          lastAppliedUndoTasks: simSnapshot.lastAppliedUndoTasks,
+          lastAppliedBeforeMetrics: simSnapshot.lastAppliedBeforeMetrics,
+          lastAppliedBeforeMovedCount: simSnapshot.lastAppliedBeforeMovedCount,
+          flattenProposal: null,
+          flattenPreviewMode: 'current',
+          proposalApplied: false,
+          selectedWeekIndex: null,
+          selectedStudentModalId: null,
+          analyticsFilters: { ...DEFAULT_ANALYTICS_FILTERS },
+        });
+      }
+    },
+
+    setAuthState: (user, profile, ready = true) => {
+      const s = get();
+      if (!user || !profile) {
+        const cleared = emptyLiveDataset();
+        const extra =
+          s.appMode === 'live'
+            ? projectLiveBundleIntoState(cleared, s.settings, '', '', null)
+            : {};
+        set({
+          authReady: ready,
+          authUser: null,
+          userProfile: null,
+          liveBundle: cleared,
+          liveCounts: countLiveRecords(cleared),
+          liveAudits: [],
+          liveSyncStatus: 'idle',
+          liveLastSyncedAt: null,
+          liveError: null,
+          ...extra,
+        });
+        return;
+      }
+
+      set({
+        authReady: ready,
+        authUser: user,
+        userProfile: profile,
+        liveError: null,
+      });
+
+      if (get().appMode === 'live' && user.emailVerified) {
+        void get().refreshLiveDataset(true);
+      }
+    },
+
+    setLiveConnectivity: (liveConnectivity) => set({ liveConnectivity }),
+
+    refreshLiveDataset: async (silent = false) => {
+      const s = get();
+      if (!s.authUser || !s.userProfile) {
+        set({
+          liveSyncStatus: 'idle',
+          liveError: null,
+        });
+        return;
+      }
+      if (!s.authUser.emailVerified) {
+        set({
+          liveSyncStatus: 'error',
+          liveError: 'A verified email address is required to access Live Data Mode.',
+        });
+        return;
+      }
+      set({ liveSyncStatus: 'loading', liveError: null });
+      try {
+        const res = await loadAllLiveData(s.userProfile);
+        const latest = get();
+        const liveProjection =
+          latest.appMode === 'live'
+            ? projectLiveBundleIntoState(
+                res.bundle,
+                latest.settings,
+                latest.activeFacultyId,
+                latest.activeStudentId,
+                latest.userProfile,
+              )
+            : {};
+        set({
+          liveBundle: res.bundle,
+          liveCounts: res.counts,
+          liveAudits: res.audits,
+          liveSyncStatus: 'synced',
+          liveLastSyncedAt: res.syncedAtIso,
+          liveError: null,
+          liveConnectivity: 'online',
+          ...liveProjection,
+        });
+        if (!silent) {
+          get().showToast(
+            `Synced ${res.counts.total} live database record${res.counts.total === 1 ? '' : 's'}.`,
+            'success',
+          );
+        }
+      } catch (err) {
+        const friendly = formatFriendlyDbError(err);
+        const offline = friendly.toLowerCase().includes('offline');
+        set({
+          liveSyncStatus: offline ? 'offline' : 'error',
+          liveConnectivity: offline ? 'offline' : get().liveConnectivity,
+          liveError: friendly,
+        });
+        if (!silent) {
+          get().showToast(friendly, 'warning');
+        }
+      }
+    },
+
+    seedLiveStarterSample: async () => {
+      const s = get();
+      if (!s.authUser || s.userProfile?.role !== 'hod') {
+        get().showToast('Only an authorized HOD account can load the starter dataset.', 'warning');
+        return false;
+      }
+      set({ liveBusy: true });
+      try {
+        const res = await seedCompactStarterSample(s.authUser.uid, s.liveBundle);
+        await get().refreshLiveDataset(true);
+        get().showToast(
+          `Starter sample loaded: ${res.totalInserted} inserted, ${res.totalSkipped} skipped${res.failed > 0 ? `, ${res.failed} failed` : ''}.`,
+          res.failed > 0 ? 'warning' : 'success',
+        );
+        return res.failed === 0;
+      } catch (err) {
+        get().showToast(formatFriendlyDbError(err), 'warning');
+        return false;
+      } finally {
+        set({ liveBusy: false });
+      }
+    },
+
+    publishTaskLive: async (input) => {
+      const s = get();
+      if (!s.authUser || !s.userProfile) {
+        get().showToast('Sign in with Google to publish deadlines to the live database.', 'warning');
+        return null;
+      }
+      const course = s.courses.find((c) => c.id === input.courseId);
+      if (!course) {
+        get().showToast('Select a valid subject imported into the live database.', 'warning');
+        return null;
+      }
+      const role = s.userProfile.role;
+      const isAuthorized =
+        role === 'hod' ||
+        (role === 'faculty' &&
+          s.userProfile.linkedCode.length > 0 &&
+          course.facultyId === s.userProfile.linkedCode);
+      if (!isAuthorized) {
+        get().showToast(
+          'Your account role cannot publish deadlines for this subject. Ask an HOD to assign your faculty code.',
+          'warning',
+        );
+        return null;
+      }
+
+      const isUpdate = Boolean(
+        input.id && s.liveBundle.assignments.some((a) => a.assignmentCode === input.id),
+      );
+      const finalId =
+        input.id ??
+        `ASG-${String(
+          s.liveBundle.assignments.reduce((max, a) => {
+            const m = /^ASG-(\d+)$/i.exec(a.assignmentCode);
+            return m ? Math.max(max, Number(m[1])) : max;
+          }, 0) + 1,
+        ).padStart(2, '0')}`;
+
+      const existingMeta = s.datasetMeta.assignmentMeta[finalId];
+      const assignment: DbAssignment = {
+        assignmentCode: finalId,
+        subjectCode: course.id,
+        facultyCode: course.facultyId,
+        title: input.title.trim().slice(0, 160),
+        assessmentType: input.type,
+        estimatedHours: input.effortHours,
+        difficulty:
+          existingMeta?.difficulty ??
+          (input.type === 'exam' ? 5 : input.type === 'project' ? 4 : input.type === 'assignment' ? 3 : 2),
+        movable: input.movable,
+        lockedReason: (input.lockedReason ?? '').trim().slice(0, 160),
+      };
+      const deadline: DbDeadline = {
+        assignmentId: finalId,
+        facultyCode: course.facultyId,
+        deadlineDate: input.dueDate,
+        deadlineType:
+          existingMeta?.deadlineType ??
+          (input.type === 'exam' ? 'exam' : input.type === 'project' ? 'milestone' : 'hard'),
+        priority:
+          existingMeta?.priority ??
+          (!input.movable ? 'critical' : input.effortHours >= 8 ? 'high' : input.effortHours >= 4 ? 'medium' : 'low'),
+      };
+
+      set({ liveBusy: true });
+      try {
+        await upsertAssignmentAndDeadline(
+          s.authUser.uid,
+          assignment,
+          deadline,
+          isUpdate,
+          role,
+        );
+        await get().refreshLiveDataset(true);
+        const saved: Task = {
+          id: finalId,
+          courseId: assignment.subjectCode,
+          title: assignment.title,
+          type: assignment.assessmentType,
+          effortHours: assignment.estimatedHours,
+          dueDate: deadline.deadlineDate,
+          movable: assignment.movable,
+          ...(assignment.lockedReason ? { lockedReason: assignment.lockedReason } : {}),
+        };
+        return saved;
+      } catch (err) {
+        get().showToast(formatFriendlyDbError(err), 'warning');
+        return null;
+      } finally {
+        set({ liveBusy: false });
+      }
+    },
+
+    deleteTaskLive: async (taskId) => {
+      const s = get();
+      if (!s.authUser || !s.userProfile) {
+        get().showToast('Sign in to remove live deadlines.', 'warning');
+        return false;
+      }
+      const target = s.liveBundle.assignments.find((a) => a.assignmentCode === taskId);
+      if (!target) return false;
+
+      const role = s.userProfile.role;
+      const canDelete =
+        role === 'hod' ||
+        (role === 'faculty' &&
+          s.userProfile.linkedCode === target.facultyCode &&
+          target.movable);
+      if (!canDelete) {
+        get().showToast(
+          'Only an HOD (or assigned faculty for movable assessments) can delete this deadline.',
+          'warning',
+        );
+        return false;
+      }
+
+      set({ liveBusy: true });
+      try {
+        await deleteAssignmentAndDeadline(taskId);
+        await get().refreshLiveDataset(true);
+        get().showToast(`Deleted "${target.title}" from live database.`, 'info');
+        return true;
+      } catch (err) {
+        get().showToast(formatFriendlyDbError(err), 'warning');
+        return false;
+      } finally {
+        set({ liveBusy: false });
+      }
+    },
+
+    logActualHoursLive: async (taskId, studentId, hours, completionStatus = 'completed') => {
+      const s = get();
+      if (!s.authUser || !s.userProfile) {
+        get().showToast('Sign in to save actual effort hours to the live database.', 'warning');
+        return false;
+      }
+      const role = s.userProfile.role;
+      const canLog =
+        role === 'hod' || (role === 'student' && s.userProfile.linkedCode === studentId);
+      if (!canLog) {
+        get().showToast(
+          'Students can only log effort hours for their own linked student code.',
+          'warning',
+        );
+        return false;
+      }
+      const task = s.tasks.find((t) => t.id === taskId);
+      if (!task) return false;
+      const cleanHours = Math.round(hours * 10) / 10;
+      const existing = s.liveBundle.workloadRecords.find(
+        (w) => w.studentCode === studentId && w.assignmentId === taskId,
+      );
+      const weekNum = Math.max(
+        1,
+        Math.min(26, getWeekIndex(task.dueDate, s.settings.semesterStartDate)),
+      );
+      set({ liveBusy: true });
+      try {
+        await upsertStudentWorkloadLog(
+          s.authUser.uid,
+          studentId,
+          taskId,
+          task.effortHours,
+          cleanHours,
+          existing?.weekNumber ?? weekNum,
+          completionStatus,
+          Boolean(existing),
+          role,
+        );
+        await get().refreshLiveDataset(true);
+        return true;
+      } catch (err) {
+        get().showToast(formatFriendlyDbError(err), 'warning');
+        return false;
+      } finally {
+        set({ liveBusy: false });
+      }
+    },
+
+    approveLiveFlattenProposal: async (note) => {
+      const s = get();
+      if (s.appMode !== 'live') return false;
+      if (!s.authUser || s.userProfile?.role !== 'hod') {
+        get().showToast(
+          'Only an authorized HOD account can approve and persist deadline shifts.',
+          'warning',
+        );
+        return false;
+      }
+      const prop = s.flattenProposal;
+      if (!prop || !prop.improved) return false;
+
+      set({ liveBusy: true });
+      try {
+        const audit = await approveAndSaveFlattenProposal(
+          s.authUser.uid,
+          prop,
+          s.liveBundle.deadlines,
+          note,
+        );
+        await get().refreshLiveDataset(true);
+        set({
+          flattenProposal: null,
+          flattenPreviewMode: 'current',
+          proposalApplied: false,
+        });
+        get().showToast(
+          `Approved & saved ${audit.moveCount} deadline shift${audit.moveCount === 1 ? '' : 's'} to Firestore (audit ${audit.id}).`,
+          'success',
+        );
+        return true;
+      } catch (err) {
+        get().showToast(formatFriendlyDbError(err), 'warning');
+        return false;
+      } finally {
+        set({ liveBusy: false });
+      }
+    },
+
+    setAnalyticsFilters: (patch) =>
+      set((s) => ({ analyticsFilters: { ...s.analyticsFilters, ...patch } })),
+
+    resetAnalyticsFilters: () =>
+      set({ analyticsFilters: { ...DEFAULT_ANALYTICS_FILTERS } }),
+
     startGuidedDemo: () => {
+      if (get().appMode === 'live') {
+        get().setAppMode('simulation');
+      }
       get().resetDemoData(true);
       set({
         demoActive: true,
@@ -756,16 +1402,39 @@ export const useRadarStore = create<RadarState>((set, get) => {
     resetDemoData: (silent = false) => {
       const fresh = generateSeedData();
       const derived = computeDerived(
+        fresh.students,
+        fresh.courses,
         fresh.tasks,
         fresh.logs,
         fresh.settings,
         0,
       );
-      set((prev) => ({
+      const freshMeta = buildSimulationMetadata(fresh.students, fresh.courses, fresh.tasks);
+      simSnapshot = {
         tasks: fresh.tasks,
         logs: fresh.logs,
         settings: fresh.settings,
         tasksMovedCount: 0,
+        activeFacultyId: 'FAC-2',
+        activeStudentId: 'STU-01',
+        facultyDraft: defaultDraft(fresh.settings.semesterStartDate, 'CS302'),
+        lastAppliedUndoTasks: null,
+        lastAppliedBeforeMetrics: null,
+        lastAppliedBeforeMovedCount: 0,
+      };
+      set((prev) => ({
+        appMode: 'simulation',
+        departmentName: fresh.departmentName,
+        termLabel: fresh.termLabel,
+        faculty: fresh.faculty,
+        courses: fresh.courses,
+        students: fresh.students,
+        tasks: fresh.tasks,
+        logs: fresh.logs,
+        settings: fresh.settings,
+        tasksMovedCount: 0,
+        datasetMeta: freshMeta,
+        unscheduledAssignmentsCount: 0,
         ...derived,
         flattenProposal: null,
         flattenPreviewMode: 'current',
@@ -779,10 +1448,11 @@ export const useRadarStore = create<RadarState>((set, get) => {
         activeFacultyId: 'FAC-2',
         activeStudentId: 'STU-01',
         facultyDraft: defaultDraft(fresh.settings.semesterStartDate, 'CS302'),
+        analyticsFilters: { ...DEFAULT_ANALYTICS_FILTERS },
       }));
       persistCurrent();
       if (!silent) {
-        get().showToast('Demo data reset to seeded CSE Semester 5 baseline.', 'info');
+        get().showToast('Simulation dataset reset to seeded CSE Semester 5 baseline.', 'info');
       }
     },
 

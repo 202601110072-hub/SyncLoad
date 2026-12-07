@@ -1,11 +1,11 @@
-# Crunch Week Radar
+# Crunch Week Radar 2.0
 
-> **Prevent student workload overload *before* a deadline is published.**
+> **Prevent student workload overload *before* a deadline is published — now with dual-mode Live Database persistence, 7-table CSV import validation, 4-tier Deadline Intelligence, and human-approved optimization.**
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Netlify-22d3ee?style=flat-square&logo=netlify&logoColor=020617)](https://crunchweekradar.netlify.app)
 [![GitHub Repo](https://img.shields.io/badge/GitHub-Repository-0f172a?style=flat-square&logo=github)](https://github.com/202601110072-hub/Crunch-Week-Radar)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict%20Mode-3178c6?style=flat-square&logo=typescript&logoColor=white)](#technology-stack)
-[![Tests](https://img.shields.io/badge/Vitest-48%20Unit%20Tests-10b981?style=flat-square&logo=vitest&logoColor=white)](#testing--linting)
+[![Tests](https://img.shields.io/badge/Vitest-59%20Unit%20Tests-10b981?style=flat-square&logo=vitest&logoColor=white)](#testing--linting)
 
 **Vertical:** Campus — Higher Education Academic Operations  
 **Live Deployment:** [https://crunchweekradar.netlify.app](https://crunchweekradar.netlify.app)  
@@ -15,11 +15,15 @@
 
 ## Overview
 
-**Crunch Week Radar** is an interactive academic workload coordination tool for **HODs / coordinators**, **faculty**, and **students** that identifies and prevents student overload at the moment a deadline is set.
+**Crunch Week Radar 2.0** is an interactive, explainable academic workload intelligence platform for **HODs / coordinators**, **faculty**, and **students** that identifies and prevents student overload at the moment a deadline is set.
 
-It runs **100% client-side** and works offline after initial load—no backend server, API keys, or external services required—powered by a **pure TypeScript mathematical engine** (zero React imports, covered by 48 Vitest unit tests across 9 suites) and lazy-loaded procedural **React Three Fiber 3D visualizations** wrapped in a color-blind-safe, high-contrast dark studio interface.
+It operates in **two strictly isolated modes** (switched anytime from the contextual workspace bar):
+- **Simulation Mode (Offline-First):** Uses the deterministic synthetic CSE Semester 5 dataset persisted locally in browser `localStorage` (`cwr_state_v1`). Requires no sign-in and never touches the live database.
+- **Live Data Mode (Database-Driven):** Connects to **Firebase Firestore** (`ai-studio-crunchweekradar-ccebdff0-d4eb-4572-b6e3-ebac7e443212`) with **Google Sign-In** and server-enforced Role-Based Access Control (`/firestore.rules`). Includes a 7-entity CSV import wizard with drag-and-drop, column mapping, duplicate & foreign-key checks, HOD role management, and an immutable `optimization_proposals` approval audit log. For teams deploying externally with Supabase/PostgreSQL, portable SQL migrations and RLS policies are also included in `/database/migrations/`.
 
-**Technical Documentation:** [System Architecture](docs/architecture.md) · [Mathematical Model](docs/mathematical-model.md) · [Testing & Verification Report](docs/testing-report.md)
+All scheduling math runs in a **pure TypeScript engine** (`src/engine/`, zero React imports, verified by **59 Vitest unit tests** across 2 files) paired with lazy-loaded **React Three Fiber 3D visualizations** in a color-blind-safe dark studio interface.
+
+**Technical Documentation:** [System Architecture](docs/architecture.md) · [Database Schema & Security](docs/database-schema.md) · [Mathematical Model](docs/mathematical-model.md) · [Testing & Verification Report](docs/testing-report.md)
 
 ### Table of Contents
 
@@ -97,11 +101,15 @@ Crunch Week Radar replaces reactive damage control with a shared, real-time coor
 
 ### Shared Platform Capabilities
 
-- **Data & CSV Workspace (`Data & CSV`)** — Strict RFC 4180 CSV parser and **Zod-validated** import/export reporting **exact physical line numbers** (accounting for blank lines and multiline quoted fields), downloadable **CSV template**, non-blocking **advisory warnings** (unrecognized columns, out-of-semester dates, campus holidays, weekends), validated pre-import summary card, spreadsheet formula-injection protection on export, a **2,000-row cap** (`MAX_CSV_ROWS`), and a **1 MB** upload safety limit.
-- **Resilient Local Persistence (`persistence.ts`)** — Strict Zod startup validation on `localStorage` (`cwr_state_v1`) covering version, bounds (up to 2,000 tasks / 10,000 logs), ISO dates, unique task IDs, course references, and settings ranges—dropping orphaned logs and automatically recovering cleanly to the deterministic seed dataset with a warning toast if stored data is malformed.
-- **Configurable Semester Rules & Quick Caps Modal** — Live controls for weekly cap, daily cap, optimizer move window (`±days`), per-task-type lead-up windows, campus holidays list (with confirmation toasts), reduced motion toggle, and **Reset Demo Data**.
-- **Built-In 90-Second Guided Demo** — Sticky walkthrough dock (`GuidedDemoOverlay`) that drives real application state across all 8 narrative steps with play/pause, auto-advance, clickable step progress rail, and keyboard controls (`←`, `→`, `Esc`).
-- **Accessibility & Performance Guardrails** — Lazy-loaded 3D scenes (`React.lazy` + `Suspense`) with Vite `three-vendor` chunk splitting so 2D/Student/CSV views avoid parsing Three.js upfront; color-blind-safe semantic palette (emerald `#10b981`, amber `#f59e0b`, rose `#f43f5e`, cyan `#22d3ee`) always paired with icons, diagonal/cross-hatch patterns (`.pattern-safe`, `.pattern-warn`, `.pattern-danger`), and text labels; dialog focus trapping (`useDialogA11y`); `aria-sort` tables; mobile horizontal scroll wrappers for charts; visible focus rings; `prefers-reduced-motion` support; React Error Boundaries around 3D scenes; zero `backdrop-filter` over WebGL canvases; and zero `dangerouslySetInnerHTML`.
+- **Multi-Table CSV Import Wizard (`AdvancedCsvImporter`)** — Imports all 7 academic entities (`Faculty → Students → Subjects → Enrollments → Assignments → Deadlines → Workload Records`) with drag-and-drop upload (1 MB cap, `2,000` rows max), auto-detected & customizable column mapping, downloadable sample templates, strict type/date validation, in-file & database duplicate detection (with optional `allowUpdateExisting`), foreign-key checks, exact physical line numbers, validated row preview, chunked FK-safe Firestore batch writes, and post-import success/failure summaries. Invalid rows are never silently discarded.
+- **Quick Task CSV & Semester Caps (`DataCsvView`)** — Preserves the original single-file Zod-validated deadlines CSV importer/exporter with spreadsheet formula-injection protection, alongside live weekly/daily cap sliders, move window controls, per-type lead-up windows, and campus holiday management.
+- **4-Tier Deadline Intelligence & Interactive Filters** — Classifies every semester week into `Low`, `Moderate`, `High`, or `Critical` risk with transparent contributing factors (subject clustering, faculty concentration, hidden elective crunches) and an explicit analytical indicator disclaimer. Multi-facet filters slice HOD analytics live by Department, Semester, Section, Subject, Academic Week, and Faculty.
+- **Human-Approved Optimization & Immutable Audit Log** — In Live Data Mode, Flatten Peaks displays per-move target-week peak deltas, constraints verified, and honest **Unresolvable Constraints** diagnostics when locked tasks or window limits prevent improvement. Database deadlines are **never** modified automatically; HOD users must confirm via an accessible approval dialog that records an immutable entry in `optimization_proposals`.
+- **Database Status & RBAC Manager (`LiveRoleManager`)** — Displays live Firestore record counts, manual **Refresh**, an explicit one-click **10-document synthetic starter sample** loader (HOD only), role/code assignment for signed-in accounts (`hod` / `faculty` / `student` + `linkedCode`), and the approval audit history. Private emails are isolated in `users/{uid}/private/info`.
+- **Resilient Local Persistence (`persistence.ts`)** — Strict Zod startup validation on Simulation Mode `localStorage` (`cwr_state_v1`) covering version, bounds, ISO dates, unique task IDs, course references, and settings ranges—automatically recovering cleanly with a warning toast if malformed.
+- **Built-In 90-Second Guided Demo** — Sticky walkthrough dock (`GuidedDemoOverlay`) that automatically enters Simulation Mode so the live database is never touched, driving 8 real interactive steps with keyboard controls (`←`, `→`, `Esc`).
+- **Accessibility & Performance Guardrails** — Lazy-loaded 3D scenes (`React.lazy` + `Suspense`), color-blind-safe semantic palette paired with icons/patterns/labels, dialog focus trapping (`useDialogA11y`), `aria-sort` tables, mobile horizontal scroll wrappers, `prefers-reduced-motion` support, React Error Boundaries, zero `backdrop-filter` over WebGL canvases, and zero `dangerouslySetInnerHTML`.
+- **Synthetic Data Disclaimer** — All built-in demo records and CSV templates use synthetic, anonymized identifiers (`STU-01`, `FAC-01`). Do not upload real student PII without institutional authorization and a dedicated security review.
 
 ---
 

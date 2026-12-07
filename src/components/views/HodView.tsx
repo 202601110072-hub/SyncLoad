@@ -1,17 +1,30 @@
 import { Suspense, lazy, useMemo, useState } from 'react';
 import {
+  Activity,
   ArrowDownToLine,
   BarChart3,
+  Database,
   GanttChart,
   Grid2x2,
   Layers,
   OctagonAlert,
   RotateCcw,
   Search,
+  ShieldAlert,
   SlidersHorizontal,
+  Sparkles,
   Undo2,
+  Upload,
 } from 'lucide-react';
-import { OPTIMIZER_CONFIG, formatShortDate } from '../../engine';
+import {
+  OPTIMIZER_CONFIG,
+  applyAnalyticsFilters,
+  computeAcademicAnalytics,
+  computeDeadlineIntelligence,
+  extractFilterOptions,
+  formatShortDate,
+  hasActiveAnalyticsFilters,
+} from '../../engine';
 import { useRadarStore } from '../../store/useRadarStore';
 import { useAnimatedNumber } from '../../hooks/useAnimatedNumber';
 import { ErrorBoundary } from '../ErrorBoundary';
@@ -20,6 +33,11 @@ import { Heatmap2DView } from './Heatmap2DView';
 import { FlattenProposalPanel } from './FlattenProposalPanel';
 import { WorkloadDistributionChart } from './WorkloadDistributionChart';
 import { WorkloadTimelineView } from './WorkloadTimelineView';
+import {
+  AcademicAnalyticsPanel,
+  AnalyticsFilterBar,
+  DeadlineIntelligencePanel,
+} from './LiveAnalyticsAndRiskSection';
 
 const SemesterSkyline3D = lazy(() =>
   import('../scene/SemesterSkyline3D').then((m) => ({
@@ -35,11 +53,21 @@ const StudentConstellation3D = lazy(() =>
 
 export function HodView() {
   const {
+    appMode,
+    authUser,
+    userProfile,
+    liveSyncStatus,
+    liveBusy,
+    datasetMeta,
+    unscheduledAssignmentsCount,
+    analyticsFilters,
     departmentName,
     termLabel,
+    faculty,
     courses,
     students,
     tasks,
+    logs,
     report,
     metrics,
     settings,
@@ -52,16 +80,22 @@ export function HodView() {
     skylineMetricMode,
     viewMode,
     selectedWeekIndex,
+    setActiveRole,
+    setAppMode,
     setHodSceneTab,
     setSkylineMetricMode,
     setViewMode,
     setSelectedWeekIndex,
     setSelectedStudentModalId,
     setSettingsOpen,
+    setAnalyticsFilters,
+    resetAnalyticsFilters,
     loadTaskIntoDraft,
     runFlattenPeaks,
     setFlattenPreviewMode,
     applyFlattenProposal,
+    approveLiveFlattenProposal,
+    seedLiveStarterSample,
     dismissFlattenProposal,
     undoLastFlatten,
     resetDemoData,
@@ -69,30 +103,83 @@ export function HodView() {
 
   const [constellationWeek, setConstellationWeek] = useState<number | 'peak'>(11);
   const [clusterQuery, setClusterQuery] = useState('');
-  const [analyticsTab, setAnalyticsTab] = useState<'distribution' | 'timeline'>('distribution');
+  const [analyticsTab, setAnalyticsTab] = useState<
+    'distribution' | 'intelligence' | 'analytics' | 'timeline'
+  >('distribution');
+
+  const filterOptions = useMemo(
+    () => extractFilterOptions(students, faculty, courses, datasetMeta, settings.totalWeeks),
+    [students, faculty, courses, datasetMeta, settings.totalWeeks],
+  );
+  const filtersActive = hasActiveAnalyticsFilters(analyticsFilters);
+
+  const filteredSlice = useMemo(() => {
+    if (!filtersActive) return null;
+    return applyAnalyticsFilters(
+      students,
+      courses,
+      tasks,
+      logs,
+      settings,
+      datasetMeta,
+      analyticsFilters,
+      metrics.tasksMoved,
+    );
+  }, [
+    filtersActive,
+    students,
+    courses,
+    tasks,
+    logs,
+    settings,
+    datasetMeta,
+    analyticsFilters,
+    metrics.tasksMoved,
+  ]);
 
   const showingProposalAfter =
-    Boolean(flattenProposal?.improved) && flattenPreviewMode === 'after';
+    !filtersActive && Boolean(flattenProposal?.improved) && flattenPreviewMode === 'after';
   const showingProposalBefore =
-    Boolean(flattenProposal?.improved) && flattenPreviewMode === 'before';
+    !filtersActive && Boolean(flattenProposal?.improved) && flattenPreviewMode === 'before';
 
   const activeReport = showingProposalAfter
     ? flattenProposal!.afterReport
     : showingProposalBefore
       ? flattenProposal!.beforeReport
-      : report;
+      : filteredSlice?.report ?? report;
 
   const activeTasks = showingProposalAfter
     ? flattenProposal!.afterTasks
     : showingProposalBefore
       ? flattenProposal!.beforeTasks
-      : tasks;
+      : filteredSlice?.tasks ?? tasks;
 
   const activeMetrics = showingProposalAfter
     ? flattenProposal!.afterMetrics
     : showingProposalBefore
       ? flattenProposal!.beforeMetrics
-      : metrics;
+      : filteredSlice?.metrics ?? metrics;
+
+  const activeStudents = filteredSlice?.students ?? students;
+  const activeCourses = filteredSlice?.courses ?? courses;
+
+  const intelligenceReport = useMemo(
+    () => computeDeadlineIntelligence(activeReport, activeTasks, activeCourses, faculty, settings),
+    [activeReport, activeTasks, activeCourses, faculty, settings],
+  );
+
+  const analyticsSummary = useMemo(
+    () =>
+      computeAcademicAnalytics(
+        activeStudents,
+        faculty,
+        activeCourses,
+        activeTasks,
+        activeReport,
+        settings,
+      ),
+    [activeStudents, faculty, activeCourses, activeTasks, activeReport, settings],
+  );
 
   const beforeWeeks = showingProposalAfter
     ? flattenProposal!.beforeReport.weeks
@@ -170,6 +257,78 @@ export function HodView() {
           ? 'Cohort batch average per week · Notice how Week 11 looks calm while 12 elective students exceed cap'
           : 'Total students crossing the weekly cap per week · Click any tower to open deadline drilldown';
 
+  if (appMode === 'live' && (!authUser || !userProfile)) {
+    return (
+      <div className="rounded-2xl border border-slate-800/80 bg-[#070f21] p-8 text-center space-y-4">
+        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl border border-emerald-400/30 bg-emerald-400/10 text-emerald-300">
+          <Database className="h-5 w-5" aria-hidden="true" />
+        </div>
+        <div className="space-y-1.5">
+          <h1 className="text-xl font-semibold tracking-tight text-slate-50">
+            Live Data Mode Requires Authentication
+          </h1>
+          <p className="mx-auto max-w-lg text-xs leading-relaxed text-slate-400">
+            Use <strong className="text-slate-200">Sign In with Google</strong> in the bar above to access
+            role-protected Firestore tables. Live queries are never exposed publicly. Need to explore
+            without signing in? Switch back to Simulation Mode anytime.
+          </p>
+        </div>
+        <div className="flex items-center justify-center gap-3 pt-1">
+          <button
+            type="button"
+            onClick={() => setAppMode('simulation')}
+            className="rounded-xl border border-slate-700 bg-[#0b152a] px-4 py-2 text-xs font-medium text-slate-200 hover:border-cyan-400/50 hover:text-white"
+          >
+            Return to Simulation Mode
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (appMode === 'live' && liveSyncStatus === 'synced' && students.length === 0 && tasks.length === 0) {
+    const isHod = userProfile?.role === 'hod';
+    return (
+      <div className="rounded-2xl border border-slate-800/80 bg-[#070f21] p-8 text-center space-y-4">
+        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl border border-cyan-400/30 bg-cyan-400/10 text-cyan-300">
+          <Database className="h-5 w-5" aria-hidden="true" />
+        </div>
+        <div className="space-y-1.5">
+          <h1 className="text-xl font-semibold tracking-tight text-slate-50">
+            Live Database Is Connected &amp; Empty
+          </h1>
+          <p className="mx-auto max-w-xl text-xs leading-relaxed text-slate-400">
+            Zero records were returned for your role (<span className="font-mono text-cyan-300">{userProfile?.role}</span>).
+            {isHod
+              ? ' Upload your 7 academic CSV tables or load the compact 10-document synthetic starter sample to verify live analytics.'
+              : ' Ask an HOD administrator to import academic datasets or link your faculty/student code.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <button
+            type="button"
+            onClick={() => setActiveRole('data')}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300"
+          >
+            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            Open Multi-Table CSV Importer
+          </button>
+          {isHod && (
+            <button
+              type="button"
+              disabled={liveBusy}
+              onClick={() => void seedLiveStarterSample()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-400/10 px-4 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-400/20 disabled:opacity-40"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              {liveBusy ? 'Loading starter…' : 'Load Starter Sample (10 docs)'}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-7">
       {/* Confident Editorial Header & Precision Toolbar */}
@@ -180,9 +339,17 @@ export function HodView() {
             <span className="mx-2 text-slate-600" aria-hidden="true">·</span>
             {termLabel}
             <span className="mx-2 text-slate-600" aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums text-slate-300">{students.length}</span> students
+            <span className="font-mono tabular-nums text-slate-300">{activeStudents.length}</span> students
             <span className="mx-2 text-slate-600" aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums text-slate-300">{tasks.length}</span> deadlines
+            <span className="font-mono tabular-nums text-slate-300">{activeTasks.length}</span> scheduled deadlines
+            {unscheduledAssignmentsCount > 0 && (
+              <>
+                <span className="mx-2 text-slate-600" aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums text-amber-300">
+                  {unscheduledAssignmentsCount} unscheduled
+                </span>
+              </>
+            )}
           </p>
           <h1 className="text-3xl font-semibold tracking-[-0.03em] text-slate-50 sm:text-[2.15rem] sm:leading-[1.12]">
             Department Workload Radar
@@ -552,21 +719,39 @@ export function HodView() {
         </div>
       </section>
 
-      {/* Explainable Flatten Peaks Proposal Panel */}
-      {flattenProposal && flattenProposal.improved && (
-        <FlattenProposalPanel
-          proposal={flattenProposal}
-          previewMode={flattenPreviewMode}
-          isPendingApply={isProposalPendingApply}
-          lockedTasks={lockedTasks}
-          courses={courses}
-          weeklyCapHours={settings.weeklyCapHours}
-          onChangePreviewMode={(mode) => setFlattenPreviewMode(mode)}
-          onApply={applyFlattenProposal}
-          onDismiss={dismissFlattenProposal}
-          onSelectWeek={(wk) => setSelectedWeekIndex(wk)}
-        />
-      )}
+      {/* Explainable Flatten Peaks Proposal Panel (also renders unresolvable diagnostics when no shift helps) */}
+      {flattenProposal &&
+        (flattenProposal.improved ||
+          (flattenProposal.unresolvableConstraints?.length ?? 0) > 0) && (
+          <FlattenProposalPanel
+            proposal={flattenProposal}
+            previewMode={flattenPreviewMode}
+            isPendingApply={isProposalPendingApply}
+            lockedTasks={lockedTasks}
+            courses={courses}
+            weeklyCapHours={settings.weeklyCapHours}
+            appMode={appMode}
+            canApproveLive={userProfile?.role === 'hod'}
+            liveBusy={liveBusy}
+            onChangePreviewMode={(mode) => setFlattenPreviewMode(mode)}
+            onApply={applyFlattenProposal}
+            onApproveLive={(note) => approveLiveFlattenProposal(note)}
+            onDismiss={dismissFlattenProposal}
+            onSelectWeek={(wk) => setSelectedWeekIndex(wk)}
+          />
+        )}
+
+      {/* Multi-Facet Academic Filters */}
+      <AnalyticsFilterBar
+        filters={analyticsFilters}
+        options={filterOptions}
+        onChange={setAnalyticsFilters}
+        onReset={resetAnalyticsFilters}
+        filteredStudentsCount={activeStudents.length}
+        totalStudentsCount={students.length}
+        filteredTasksCount={activeTasks.length}
+        totalTasksCount={tasks.length}
+      />
 
       {/* Balanced 2-Column Analytical Tables */}
       <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-2">
@@ -819,11 +1004,11 @@ export function HodView() {
         </section>
       </div>
 
-      {/* Analytical Deep-Dive: Cohort Distribution Spread & Interactive Ramp Timeline */}
+      {/* Analytical Deep-Dive: Cohort Spread, 4-Tier Deadline Intelligence, Academic Analytics & Timeline */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div
-            className="flex items-center gap-0.5 rounded-xl border border-slate-800/80 bg-[#070e20] p-1"
+            className="flex flex-wrap items-center gap-0.5 rounded-xl border border-slate-800/80 bg-[#070e20] p-1"
             role="tablist"
             aria-label="Analytical deep-dive views"
           >
@@ -840,6 +1025,34 @@ export function HodView() {
             >
               <BarChart3 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
               Cohort Spread
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={analyticsTab === 'intelligence'}
+              onClick={() => setAnalyticsTab('intelligence')}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all duration-200 ${
+                analyticsTab === 'intelligence'
+                  ? 'bg-[#13203b] text-slate-50 shadow-[inset_0_1px_0_rgba(248,250,252,0.08)]'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <ShieldAlert className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              Deadline Intelligence
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={analyticsTab === 'analytics'}
+              onClick={() => setAnalyticsTab('analytics')}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all duration-200 ${
+                analyticsTab === 'analytics'
+                  ? 'bg-[#13203b] text-slate-50 shadow-[inset_0_1px_0_rgba(248,250,252,0.08)]'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+              Analytics &amp; Faculty
             </button>
             <button
               type="button"
@@ -861,7 +1074,7 @@ export function HodView() {
           </span>
         </div>
 
-        {analyticsTab === 'distribution' ? (
+        {analyticsTab === 'distribution' && (
           <WorkloadDistributionChart
             weeks={activeReport.weeks}
             beforeWeeks={beforeWeeks}
@@ -869,10 +1082,28 @@ export function HodView() {
             selectedWeekIndex={selectedWeekIndex}
             onSelectWeek={(wk) => setSelectedWeekIndex(wk)}
           />
-        ) : (
+        )}
+        {analyticsTab === 'intelligence' && (
+          <div className="cwr-card rounded-2xl p-6">
+            <DeadlineIntelligencePanel
+              intelligence={intelligenceReport}
+              weeklyCapHours={settings.weeklyCapHours}
+              onInspectWeek={(wk) => setSelectedWeekIndex(wk)}
+            />
+          </div>
+        )}
+        {analyticsTab === 'analytics' && (
+          <div className="cwr-card rounded-2xl p-6">
+            <AcademicAnalyticsPanel
+              analytics={analyticsSummary}
+              onInspectWeek={(wk) => setSelectedWeekIndex(wk)}
+            />
+          </div>
+        )}
+        {analyticsTab === 'timeline' && (
           <WorkloadTimelineView
             tasks={activeTasks}
-            courses={courses}
+            courses={activeCourses}
             report={activeReport}
             settings={settings}
             onSelectWeek={(wk) => setSelectedWeekIndex(wk)}

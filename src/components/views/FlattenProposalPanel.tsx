@@ -1,19 +1,23 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Lock,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import {
   formatShortDate,
+  type AppMode,
   type Course,
   type FlattenResult,
   type Task,
 } from '../../engine';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 
 interface FlattenProposalPanelProps {
   proposal: FlattenResult;
@@ -22,8 +26,12 @@ interface FlattenProposalPanelProps {
   lockedTasks: Task[];
   courses: Course[];
   weeklyCapHours: number;
+  appMode?: AppMode;
+  canApproveLive?: boolean;
+  liveBusy?: boolean;
   onChangePreviewMode: (mode: 'before' | 'after') => void;
   onApply: () => void;
+  onApproveLive?: (note?: string) => Promise<boolean>;
   onDismiss: () => void;
   onSelectWeek: (weekIndex: number) => void;
 }
@@ -43,14 +51,45 @@ export function FlattenProposalPanel({
   lockedTasks,
   courses,
   weeklyCapHours,
+  appMode = 'simulation',
+  canApproveLive = false,
+  liveBusy = false,
   onChangePreviewMode,
   onApply,
+  onApproveLive,
   onDismiss,
   onSelectWeek,
 }: FlattenProposalPanelProps) {
   const [showLocked, setShowLocked] = useState(false);
+  const [approvalOpen, setApprovalOpen] = useState(false);
+  const [approvalNote, setApprovalNote] = useState('');
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialogA11y(approvalOpen, () => setApprovalOpen(false), dialogRef);
 
   const courseById = new Map(courses.map((c) => [c.id, c]));
+  const unresolvable = proposal.unresolvableConstraints ?? [];
+
+  const netDeadlineUpdates = (() => {
+    const beforeMap = new Map(proposal.beforeTasks.map((t) => [t.id, t]));
+    return proposal.afterTasks
+      .filter((t) => beforeMap.get(t.id)?.dueDate !== t.dueDate)
+      .map((t) => ({
+        taskId: t.id,
+        title: t.title,
+        courseCode: courseById.get(t.courseId)?.code ?? t.courseId,
+        fromDate: beforeMap.get(t.id)?.dueDate ?? t.dueDate,
+        toDate: t.dueDate,
+      }));
+  })();
+
+  const handleConfirmLiveApproval = async () => {
+    if (!onApproveLive) return;
+    const ok = await onApproveLive(approvalNote.trim() || undefined);
+    if (ok) {
+      setApprovalOpen(false);
+      setApprovalNote('');
+    }
+  };
 
   const swSaved =
     proposal.beforeMetrics.studentWeeksOverCap -
@@ -164,19 +203,43 @@ export function FlattenProposalPanel({
             </button>
           </div>
 
-          {isPendingApply ? (
-            <button
-              type="button"
-              onClick={onApply}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] transition-all duration-200 hover:bg-emerald-400"
-            >
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-              Apply All Moves
-            </button>
-          ) : (
+          {proposal.improved && isPendingApply ? (
+            appMode === 'live' ? (
+              canApproveLive ? (
+                <button
+                  type="button"
+                  disabled={liveBusy}
+                  onClick={() => setApprovalOpen(true)}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] transition-all duration-200 hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  Review &amp; Approve for Database
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-950/25 px-3 py-1.5 text-[11px] font-medium text-amber-200">
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  HOD approval required to save
+                </span>
+              )
+            ) : (
+              <button
+                type="button"
+                onClick={onApply}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] transition-all duration-200 hover:bg-emerald-400"
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                Apply All Moves
+              </button>
+            )
+          ) : proposal.improved ? (
             <span className="inline-flex items-center gap-1.5 px-2 text-xs font-medium text-emerald-300">
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               Applied to schedule
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-2 text-xs font-medium text-amber-300">
+              <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+              No improving shift available
             </span>
           )}
 
@@ -327,63 +390,109 @@ export function FlattenProposalPanel({
       </div>
 
       {/* Individual explainable moves */}
-      <ol className="divide-y divide-slate-800/60">
-        {proposal.moves.map((m) => (
-          <li
-            key={`${m.step}-${m.taskId}`}
-            className="flex flex-col gap-2 py-3.5 text-xs transition-colors duration-150 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
-          >
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-baseline gap-2 text-slate-50">
-                <span className="font-mono text-[11px] tabular-nums text-cyan-400">
-                  {String(m.step).padStart(2, '0')}
-                </span>
-                <span className="font-medium">{m.taskTitle}</span>
-                <span className="font-mono text-[11px] text-slate-400">
-                  {m.courseCode}
-                </span>
-                <span className="font-mono text-[10px] text-slate-500">
-                  target W{m.targetWorstWeek}
-                </span>
-              </div>
-              <p className="mt-0.5 pl-6 leading-relaxed text-slate-400">
-                {m.reason}
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-col items-start gap-1 pl-6 font-mono text-[11px] tabular-nums sm:items-end sm:pl-0">
-              <div className="flex items-center gap-2">
-                <span className="text-slate-400">
-                  {formatShortDate(m.fromDate)} <span className="text-slate-600">(W{m.fromWeek})</span>
-                </span>
-                <ArrowRight className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-                <span className="font-semibold text-emerald-300">
-                  {formatShortDate(m.toDate)} <span className="text-emerald-400/70">(W{m.toWeek})</span>
-                </span>
-                <span className="text-slate-500">
-                  ({m.offsetDays > 0 ? `+${m.offsetDays}d` : `${m.offsetDays}d`})
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-[10px]">
-                {m.studentsRelieved > 0 && (
-                  <span className="text-emerald-400">
-                    −{m.studentsRelieved} std-wk{m.studentsRelieved === 1 ? '' : 's'}
+      {proposal.moves.length > 0 && (
+        <ol className="divide-y divide-slate-800/60">
+          {proposal.moves.map((m) => (
+            <li
+              key={`${m.step}-${m.taskId}`}
+              className="flex flex-col gap-2 py-3.5 text-xs transition-colors duration-150 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+            >
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline gap-2 text-slate-50">
+                  <span className="font-mono text-[11px] tabular-nums text-cyan-400">
+                    {String(m.step).padStart(2, '0')}
                   </span>
-                )}
-                {m.peakReductionHours >= 0.05 && (
-                  <span className="text-cyan-300">
-                    −{m.peakReductionHours.toFixed(1)}h peak
+                  <span className="font-medium">{m.taskTitle}</span>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {m.courseCode}
                   </span>
+                  <span className="font-mono text-[10px] text-slate-500">
+                    target W{m.targetWorstWeek}
+                    {typeof m.originalWeekPeakHours === 'number' &&
+                      typeof m.proposedWeekPeakHours === 'number' &&
+                      ` (${m.originalWeekPeakHours.toFixed(1)}h → ${m.proposedWeekPeakHours.toFixed(1)}h)`}
+                  </span>
+                  {m.feasible !== false && (
+                    <span className="font-mono text-[10px] text-emerald-400">
+                      · Feasible
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 pl-6 leading-relaxed text-slate-400">
+                  {m.reason}
+                </p>
+                {m.constraintsChecked && m.constraintsChecked.length > 0 && (
+                  <p className="mt-1 pl-6 text-[10px] text-slate-500">
+                    Verified: {m.constraintsChecked.join(' · ')}
+                  </p>
                 )}
-                {m.excessReductionHours >= 0.05 && (
+              </div>
+              <div className="flex shrink-0 flex-col items-start gap-1 pl-6 font-mono text-[11px] tabular-nums sm:items-end sm:pl-0">
+                <div className="flex items-center gap-2">
                   <span className="text-slate-400">
-                    −{m.excessReductionHours.toFixed(1)}h excess
+                    {formatShortDate(m.fromDate)} <span className="text-slate-600">(W{m.fromWeek})</span>
                   </span>
-                )}
+                  <ArrowRight className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                  <span className="font-semibold text-emerald-300">
+                    {formatShortDate(m.toDate)} <span className="text-emerald-400/70">(W{m.toWeek})</span>
+                  </span>
+                  <span className="text-slate-500">
+                    ({m.offsetDays > 0 ? `+${m.offsetDays}d` : `${m.offsetDays}d`})
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[10px]">
+                  {m.studentsRelieved > 0 && (
+                    <span className="text-emerald-400">
+                      −{m.studentsRelieved} std-wk{m.studentsRelieved === 1 ? '' : 's'}
+                    </span>
+                  )}
+                  {m.peakReductionHours >= 0.05 && (
+                    <span className="text-cyan-300">
+                      −{m.peakReductionHours.toFixed(1)}h peak
+                    </span>
+                  )}
+                  {m.excessReductionHours >= 0.05 && (
+                    <span className="text-slate-400">
+                      −{m.excessReductionHours.toFixed(1)}h excess
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-          </li>
-        ))}
-      </ol>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {/* Unresolvable / Constrained Items Transparency Section */}
+      {unresolvable.length > 0 && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-950/15 p-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
+            <AlertTriangle className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            Remaining Constraints &amp; Unmovable Items ({unresolvable.length})
+          </div>
+          <p className="text-[11px] leading-relaxed text-amber-100/80">
+            Deadlines below could not be shifted further without breaking academic constraints or increasing overload in another week.
+          </p>
+          <ul className="space-y-1.5 text-xs">
+            {unresolvable.map((item) => (
+              <li
+                key={`${item.scope}-${item.id}`}
+                className="rounded-lg border border-amber-500/20 bg-[#040917] px-3 py-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium text-slate-100">{item.label}</span>
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-amber-300">
+                    {item.constraintType.replace(/_/g, ' ')}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
+                  {item.reason}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Collapsible preserved fixed milestones verification */}
       {lockedTasks.length > 0 && (
@@ -425,6 +534,104 @@ export function FlattenProposalPanel({
               ))}
             </ul>
           )}
+        </div>
+      )}
+      {/* Live Data Mode Explicit HOD Human-Approval Dialog */}
+      {approvalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="presentation"
+          onClick={() => !liveBusy && setApprovalOpen(false)}
+        >
+          <div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="approve-flatten-title"
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-slate-700/80 bg-[#070f21] p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3
+                  id="approve-flatten-title"
+                  className="flex items-center gap-2 text-base font-semibold text-slate-50"
+                >
+                  <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                  Approve Live Deadline Shifts
+                </h3>
+                <p className="mt-1 text-xs text-slate-400">
+                  Deadlines are never modified automatically. Confirming writes{' '}
+                  <span className="font-mono text-slate-200">{netDeadlineUpdates.length}</span>{' '}
+                  deadline update{netDeadlineUpdates.length === 1 ? '' : 's'} and an immutable entry in{' '}
+                  <span className="font-mono text-slate-200">optimization_proposals</span>.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={liveBusy}
+                onClick={() => setApprovalOpen(false)}
+                aria-label="Close approval modal"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-800 bg-[#030816] divide-y divide-slate-800/70">
+              {netDeadlineUpdates.map((u) => (
+                <div
+                  key={u.taskId}
+                  className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-slate-100">{u.title}</div>
+                    <div className="font-mono text-[10px] text-slate-400">
+                      {u.taskId} · {u.courseCode}
+                    </div>
+                  </div>
+                  <div className="shrink-0 font-mono text-[11px] tabular-nums">
+                    <span className="text-slate-400">{u.fromDate}</span>
+                    <span className="mx-1.5 text-cyan-400">→</span>
+                    <span className="font-semibold text-emerald-300">{u.toDate}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <label className="block space-y-1 text-xs">
+              <span className="font-medium text-slate-300">Coordinator approval note (optional)</span>
+              <input
+                type="text"
+                maxLength={240}
+                value={approvalNote}
+                onChange={(e) => setApprovalNote(e.target.value)}
+                placeholder="e.g. Approved after faculty sync meeting"
+                className="w-full rounded-xl border border-slate-800 bg-[#030816] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-cyan-400/60 focus:outline-none"
+              />
+            </label>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={liveBusy}
+                onClick={() => setApprovalOpen(false)}
+                className="rounded-xl border border-slate-700/80 bg-[#0b152a] px-3.5 py-2 text-xs font-medium text-slate-200 hover:text-white disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={liveBusy}
+                onClick={() => void handleConfirmLiveApproval()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-300 disabled:opacity-40"
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                {liveBusy ? 'Saving to Firestore…' : 'Confirm & Save to Database'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </section>

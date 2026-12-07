@@ -25,6 +25,10 @@ import { EmptyRadarState } from '../ui/StatePrimitives';
 
 export function StudentView() {
   const {
+    appMode,
+    authUser,
+    userProfile,
+    liveBusy,
     students,
     courses,
     tasks,
@@ -33,13 +37,16 @@ export function StudentView() {
     report,
     activeStudentId,
     setActiveStudentId,
+    setActiveRole,
+    setAppMode,
     logActualHours,
+    logActualHoursLive,
     showToast,
   } = useRadarStore();
 
   const rawStudent =
-    students.find((s) => s.id === activeStudentId) ?? students[0];
-  const summary = report.students[rawStudent.id];
+    students.find((s) => s.id === activeStudentId) ?? students[0] ?? null;
+  const summary = rawStudent ? report.students[rawStudent.id] : undefined;
 
   const [selectedWeekIdx, setSelectedWeekIdx] = useState<number>(
     () => (summary?.peakWeekIndex ? summary.peakWeekIndex : 11),
@@ -60,8 +67,8 @@ export function StudentView() {
   );
 
   const enrolledSet = useMemo(
-    () => new Set(rawStudent.courseIds),
-    [rawStudent.courseIds],
+    () => new Set(rawStudent?.courseIds ?? []),
+    [rawStudent?.courseIds],
   );
 
   const enrolledTasks = useMemo(
@@ -96,7 +103,78 @@ export function StudentView() {
     return list.sort((a, b) => a.date.localeCompare(b.date));
   }, [summary]);
 
-  if (!summary) return null;
+  const subjectBreakdown = useMemo(() => {
+    if (!rawStudent) return [];
+    const totals = new Map<
+      string,
+      { courseId: string; code: string; name: string; tasks: number; est: number; eff: number }
+    >();
+    for (const cid of rawStudent.courseIds) {
+      const c = courseById.get(cid);
+      totals.set(cid, {
+        courseId: cid,
+        code: c?.code ?? cid,
+        name: c?.name ?? cid,
+        tasks: 0,
+        est: 0,
+        eff: 0,
+      });
+    }
+    for (const t of enrolledTasks) {
+      const row = totals.get(t.courseId);
+      if (!row) continue;
+      row.tasks += 1;
+      row.est += t.effortHours;
+      row.eff += report.effectiveHoursByTask[t.id] ?? t.effortHours;
+    }
+    return Array.from(totals.values()).sort((a, b) => b.eff - a.eff);
+  }, [rawStudent, courseById, enrolledTasks, report.effectiveHoursByTask]);
+
+  if (!rawStudent || !summary) {
+    const isUnlinkedStudent =
+      appMode === 'live' && userProfile?.role === 'student' && !userProfile.linkedCode;
+    return (
+      <div className="rounded-2xl border border-slate-800/80 bg-[#070f21] p-8 text-center space-y-3">
+        <h1 className="text-xl font-semibold text-slate-50">
+          {appMode === 'live' && !authUser
+            ? 'Sign in to view your live student workload'
+            : isUnlinkedStudent
+              ? 'Your account is not linked to a student code yet'
+              : 'No student records available in Live Data Mode'}
+        </h1>
+        <p className="mx-auto max-w-lg text-xs leading-relaxed text-slate-400">
+          {appMode === 'live' && !authUser
+            ? 'Use Sign In with Google in the bar above to access your personal live schedule.'
+            : isUnlinkedStudent
+              ? 'For privacy, students can only view workload records matching their assigned student code. Ask an HOD administrator to assign your code in Data & CSV → Database & Roles.'
+              : 'Import a Students CSV (with Enrollments, Assignments, and Deadlines) or load the starter sample to inspect live individual curves.'}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+          {appMode === 'live' && userProfile?.role === 'hod' && (
+            <button
+              type="button"
+              onClick={() => setActiveRole('data')}
+              className="rounded-xl bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300"
+            >
+              Open CSV Importer
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setAppMode('simulation')}
+            className="rounded-xl border border-slate-700 bg-[#0b152a] px-4 py-2 text-xs font-medium text-slate-200 hover:border-cyan-400/50"
+          >
+            Explore in Simulation Mode
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const canLogHours =
+    appMode === 'simulation' ||
+    userProfile?.role === 'hod' ||
+    (userProfile?.role === 'student' && userProfile.linkedCode === rawStudent.id);
 
   const activeWeek =
     summary.weeks[
@@ -118,7 +196,7 @@ export function StudentView() {
     (settings.dailyCapHours / dailyScaleMax) * 100,
   );
 
-  const handleLog = (taskId: string) => {
+  const handleLog = async (taskId: string) => {
     const task = tasks.find((t) => t.id === taskId);
     if (!task) return;
     const rawVal = hourInputs[taskId] ?? String(task.effortHours);
@@ -133,7 +211,14 @@ export function StudentView() {
       task.type,
       report.calibrations,
     );
-    logActualHours(task.id, rawStudent.id, val);
+
+    if (appMode === 'live') {
+      const ok = await logActualHoursLive(task.id, rawStudent.id, val, 'completed');
+      if (!ok) return;
+    } else {
+      logActualHours(task.id, rawStudent.id, val);
+    }
+
     const updatedReport = useRadarStore.getState().report;
     const afterK = getCalibrationFactor(
       task.courseId,
@@ -152,7 +237,7 @@ export function StudentView() {
     });
 
     showToast(
-      `Logged ${val}h on "${task.title}". ${courseCode} ${TASK_TYPE_LABELS[task.type]} factor recalibrated ${beforeK.toFixed(2)}× → ${afterK.toFixed(2)}×.`,
+      `Logged ${val}h on "${task.title}"${appMode === 'live' ? ' (saved to Firestore)' : ''}. ${courseCode} ${TASK_TYPE_LABELS[task.type]} factor recalibrated ${beforeK.toFixed(2)}× → ${afterK.toFixed(2)}×.`,
       'success',
     );
   };
@@ -867,11 +952,17 @@ export function StudentView() {
                         />
                         <button
                           type="button"
-                          onClick={() => handleLog(t.id)}
-                          className="cwr-btn-secondary inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium hover:border-cyan-400/60 hover:text-cyan-200"
+                          disabled={!canLogHours || liveBusy}
+                          onClick={() => void handleLog(t.id)}
+                          title={
+                            canLogHours
+                              ? 'Save actual effort hours'
+                              : 'Only HOD or the matching linked student can log live hours'
+                          }
+                          className="cwr-btn-secondary inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium hover:border-cyan-400/60 hover:text-cyan-200 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Clock className="h-3 w-3 text-cyan-400" aria-hidden="true" />
-                          Log
+                          {liveBusy && appMode === 'live' ? 'Saving…' : 'Log'}
                         </button>
                       </div>
                     </td>
@@ -882,6 +973,47 @@ export function StudentView() {
           </table>
         </div>
       </section>
+
+      {/* Subject-Wise Workload Breakdown */}
+      {subjectBreakdown.length > 0 && (
+        <section className="cwr-card rounded-2xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/70 pb-3">
+            <div>
+              <h2 className="text-base font-semibold tracking-tight text-slate-50">
+                Subject-Wise Workload Breakdown
+              </h2>
+              <p className="text-xs text-slate-400">
+                Total estimated vs. calibrated assessment hours across {rawStudent.name}&apos;s enrolled subjects.
+              </p>
+            </div>
+            <span className="font-mono text-xs tabular-nums text-slate-400">
+              {subjectBreakdown.length} subject{subjectBreakdown.length === 1 ? '' : 's'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {subjectBreakdown.map((sub) => (
+              <div
+                key={sub.courseId}
+                className="rounded-xl border border-slate-800/80 bg-[#040917] p-3.5"
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono font-semibold text-cyan-300">{sub.code}</span>
+                  <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                    {sub.tasks} task{sub.tasks === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <div className="mt-0.5 truncate text-xs font-medium text-slate-200">
+                  {sub.name}
+                </div>
+                <div className="mt-2 flex items-baseline justify-between font-mono text-xs tabular-nums">
+                  <span className="text-slate-100 font-semibold">{sub.eff.toFixed(1)}h eff.</span>
+                  <span className="text-[11px] text-slate-500">{sub.est.toFixed(1)}h est.</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -15,6 +15,7 @@ import type {
   Settings,
   Student,
   Task,
+  UnresolvableConstraint,
   WeekAggregate,
 } from './types';
 
@@ -478,6 +479,14 @@ export function flattenPeaks(
     const courseCode = course?.code ?? chosen.task.courseId;
     const courseName = course?.name ?? chosen.task.courseId;
 
+    const originalWorstWeekPeak = round2(chosen.worstWeek.peakStudentHours);
+    const updatedTargetWeek = nextReport.weeks.find(
+      (w) => w.weekIndex === chosen.worstWeek.weekIndex,
+    );
+    const proposedWorstWeekPeak = round2(
+      updatedTargetWeek?.peakStudentHours ?? nextMetrics.peakWeeklyLoad,
+    );
+
     moves.push({
       step,
       taskId: chosen.task.id,
@@ -507,12 +516,94 @@ export function flattenPeaks(
         excessReduction,
       ),
       metricsAfter: nextMetrics,
+      originalWeekPeakHours: originalWorstWeekPeak,
+      proposedWeekPeakHours: proposedWorstWeekPeak,
+      constraintsChecked: [
+        `±${settings.moveWindowDays}d move window`,
+        'non-weekend & non-holiday',
+        'within semester term',
+        'movable assessment',
+      ],
+      feasible: true,
     });
 
     currentTasks = nextTasks;
     currentReport = nextReport;
     currentMetrics = nextMetrics;
     currentObj = getObjective(nextMetrics);
+  }
+
+  // Transparent diagnostics for any remaining overloaded weeks or locked tasks inside them
+  const unresolvableConstraints: UnresolvableConstraint[] = [];
+  const seenLockedTaskIds = new Set<string>();
+  const taskByIdFinal = new Map(currentTasks.map((t) => [t.id, t]));
+  const hitMoveBudget = limit > 0 && moves.length >= limit;
+
+  const remainingOverloadedWeeks = currentReport.weeks.filter(
+    (w) => w.studentsOverCap > 0 || w.peakStudentHours > settings.weeklyCapHours + EPS,
+  );
+
+  for (const wk of remainingOverloadedWeeks) {
+    const contributingTasks = wk.taskIdsContributing
+      .map((id) => taskByIdFinal.get(id))
+      .filter((t): t is Task => Boolean(t));
+
+    const lockedInWeek = contributingTasks.filter((t) => !t.movable);
+    const movableInWeek = contributingTasks.filter((t) => t.movable);
+
+    for (const lt of lockedInWeek) {
+      if (seenLockedTaskIds.has(lt.id)) continue;
+      seenLockedTaskIds.add(lt.id);
+      const courseCode = courseById.get(lt.courseId)?.code ?? lt.courseId;
+      unresolvableConstraints.push({
+        scope: 'task',
+        id: lt.id,
+        label: `${courseCode} · ${lt.title} (W${wk.weekIndex})`,
+        constraintType: 'locked',
+        reason: lt.lockedReason
+          ? `Fixed constraint: ${lt.lockedReason}. Excluded from rescheduling candidates.`
+          : 'Marked as fixed/non-movable assessment. Excluded from rescheduling candidates.',
+      });
+    }
+
+    if (hitMoveBudget) {
+      unresolvableConstraints.push({
+        scope: 'week',
+        id: `week-${wk.weekIndex}`,
+        label: `Week ${wk.weekIndex} (peak ${round2(wk.peakStudentHours)}h, ${wk.studentsOverCap} over cap)`,
+        constraintType: 'move_budget_reached',
+        reason: `Reached the configured limit of ${limit} move${limit === 1 ? '' : 's'} before this week could be brought below the ${settings.weeklyCapHours}h weekly cap.`,
+      });
+    } else if (movableInWeek.length === 0) {
+      unresolvableConstraints.push({
+        scope: 'week',
+        id: `week-${wk.weekIndex}`,
+        label: `Week ${wk.weekIndex} (peak ${round2(wk.peakStudentHours)}h, ${wk.studentsOverCap} over cap)`,
+        constraintType: 'locked',
+        reason: `All ${contributingTasks.length} contributing assessment${contributingTasks.length === 1 ? '' : 's'} in Week ${wk.weekIndex} are locked and cannot be shifted.`,
+      });
+    } else {
+      const hasAnyAltDate = movableInWeek.some((t) =>
+        (candidatesByTask.get(t.id) ?? []).some((c) => c.date !== t.dueDate),
+      );
+      if (!hasAnyAltDate) {
+        unresolvableConstraints.push({
+          scope: 'week',
+          id: `week-${wk.weekIndex}`,
+          label: `Week ${wk.weekIndex} (peak ${round2(wk.peakStudentHours)}h, ${wk.studentsOverCap} over cap)`,
+          constraintType: 'window_exhausted',
+          reason: `No valid weekday, non-holiday, in-term alternative dates exist within ±${settings.moveWindowDays} days for the movable tasks contributing to Week ${wk.weekIndex}.`,
+        });
+      } else {
+        unresolvableConstraints.push({
+          scope: 'week',
+          id: `week-${wk.weekIndex}`,
+          label: `Week ${wk.weekIndex} (peak ${round2(wk.peakStudentHours)}h, ${wk.studentsOverCap} over cap)`,
+          constraintType: 'no_improving_slot',
+          reason: `Every valid ±${settings.moveWindowDays}-day date shift for movable tasks in Week ${wk.weekIndex} would increase or tie global student-weeks over cap or peak overload elsewhere.`,
+        });
+      }
+    }
   }
 
   const distinctMoved = currentTasks.filter(
@@ -532,5 +623,6 @@ export function flattenPeaks(
     beforeReport,
     afterReport: currentReport,
     improved: moves.length > 0,
+    unresolvableConstraints,
   };
 }

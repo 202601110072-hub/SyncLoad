@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -8,8 +9,11 @@ import {
   X,
 } from 'lucide-react';
 import type { Role } from './engine';
+import { auth, formatFriendlyDbError, isFirebaseConfigured, testConnection } from './lib/firebase';
+import { ensureUserProfile } from './lib/liveDb';
 import { getActiveScheduleView, useRadarStore } from './store/useRadarStore';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ModeAndAuthBar } from './components/ModeAndAuthBar';
 import { HodView } from './components/views/HodView';
 import { FacultyView } from './components/views/FacultyView';
 import { StudentView } from './components/views/StudentView';
@@ -28,6 +32,7 @@ const NAV_ITEMS: { id: Role; label: string }[] = [
 
 export default function App() {
   const {
+    appMode,
     activeRole,
     report,
     tasks,
@@ -49,10 +54,51 @@ export default function App() {
     startGuidedDemo,
     stopGuidedDemo,
     resetDemoData,
+    setAuthState,
+    setLiveConnectivity,
+    showToast,
     clearToast,
   } = useRadarStore();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured) {
+      setLiveConnectivity('offline');
+      setAuthState(null, null, true);
+      return;
+    }
+    let active = true;
+    void testConnection().then((status) => {
+      if (active) setLiveConnectivity(status);
+    });
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      if (!active) return;
+      if (!fbUser) {
+        setAuthState(null, null, true);
+        return;
+      }
+      const summary = {
+        uid: fbUser.uid,
+        email: fbUser.email,
+        displayName: fbUser.displayName,
+        emailVerified: fbUser.emailVerified,
+      };
+      void ensureUserProfile(fbUser)
+        .then((profile) => {
+          if (active) setAuthState(summary, profile, true);
+        })
+        .catch((err) => {
+          if (!active) return;
+          setAuthState(summary, null, true);
+          showToast(formatFriendlyDbError(err), 'warning');
+        });
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [setAuthState, setLiveConnectivity, showToast]);
 
   const activeView = getActiveScheduleView({
     activeRole,
@@ -209,12 +255,13 @@ export default function App() {
       {/* Main Content */}
       <main
         id="main-content"
-        className={`mx-auto w-full max-w-[1380px] flex-1 px-4 pt-8 sm:px-6 lg:px-8 ${
+        className={`mx-auto w-full max-w-[1380px] flex-1 px-4 pt-6 sm:px-6 lg:px-8 ${
           demoActive ? 'pb-44' : 'pb-16'
         }`}
       >
+        <ModeAndAuthBar />
         <ErrorBoundary title="Workspace error" onReset={() => resetDemoData()}>
-          <div key={activeRole} className="cwr-enter">
+          <div key={`${appMode}-${activeRole}`} className="cwr-enter">
             {activeRole === 'hod' && <HodView />}
             {activeRole === 'faculty' && <FacultyView />}
             {activeRole === 'student' && <StudentView />}
@@ -227,7 +274,9 @@ export default function App() {
       <footer className="border-t border-slate-800/60 py-6 text-xs text-slate-500">
         <div className="mx-auto flex max-w-[1380px] flex-col items-start justify-between gap-3 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
           <p className="leading-relaxed">
-            Crunch Week Radar · Demo accounts (no real auth) · Deterministic synthetic data · Advisory scheduling tool
+            {appMode === 'live'
+              ? 'Crunch Week Radar · Live Data Mode (Firebase Firestore + Google Sign-In RBAC) · Use synthetic codes when testing · Advisory scheduling tool'
+              : 'Crunch Week Radar · Simulation Mode (deterministic synthetic dataset, local browser storage) · Portable PostgreSQL migrations included in /database/migrations'}
           </p>
           <div className="flex items-center gap-5">
             <button
@@ -235,14 +284,14 @@ export default function App() {
               onClick={() => setActiveRole('data')}
               className="transition-colors hover:text-slate-200"
             >
-              CSV &amp; Settings
+              Import &amp; Settings
             </button>
             <button
               type="button"
               onClick={() => resetDemoData()}
               className="transition-colors hover:text-slate-200"
             >
-              Reset Demo Data
+              Reset Simulation
             </button>
           </div>
         </div>
