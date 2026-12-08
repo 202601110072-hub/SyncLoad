@@ -85,6 +85,7 @@ Core capabilities across both modes:
 - **4-Tier Deadline Intelligence & Multi-Facet Filters (`LiveAnalyticsAndRiskSection`)** — Classifies every semester week into `Low`, `Moderate`, `High`, or `Critical` risk with transparent contributing factors and an analytical indicator disclaimer; slices analytics by Department, Semester, Section, Subject, Academic Week, and Faculty.
 - **Synchronized Drilldown Drawer & Student Curve Modal** — Slide-over week breakdown and 16-week personal SVG curve that stay synchronized with the active HOD preview perspective, using accessible dialog keyboard traps (`useDialogA11y`).
 - **2D Accessible Heatmap & Sortable Table (`Heatmap2DView`)** — Full pattern-coded native HTML Elective Track × Week table matrix, aligned 16-week bar chart, and `aria-sort` sortable table, plus automatic fallback when WebGL is unavailable.
+- ** HOD Approval & Schedule Governance (ProposalReviewPanel)** — Converts Flatten Peaks optimization results into reviewable schedule proposals. HODs can inspect proposed deadline changes, compare before-and-after workload, and Approve or Reject changes with an optional reason. The official academic schedule is updated only after approval, ensuring institutional oversight and preventing unapproved changes.
 
 ### 2. Faculty (`Faculty`)
 
