@@ -12,7 +12,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict%20Mode-3178c6?style=flat-square&logo=typescript&logoColor=white)](#technology-stack)
 [![Unit Tests](https://img.shields.io/badge/Vitest-59%20Passed-18B6A4?style=flat-square&logo=vitest&logoColor=white)](#testing--verification-status)
 
--**Live Application:** [Open SyncLoad on Vercel](https://syncload-05.vercel.app/)
+- **Live Application:** [https://syncload-05.vercel.app/](https://syncload-05.vercel.app/)
 - **GitHub Repository:** [https://github.com/202601110072-hub/SyncLoad](https://github.com/202601110072-hub/SyncLoad)
 - **Domain:** Higher Education Academic Operations
 
