@@ -380,7 +380,7 @@ npm run build
 
 SyncLoad builds to a static Single Page Application in `dist/`:
 
-- **Live Netlify Site:** [https://syncload-05.vercel.app/](https://syncload-05.vercel.app/)
+- **Live Vercel Site:** [https://syncload-05.vercel.app/](https://syncload-05.vercel.app/)
 - **Build Command:** `npm run build` · **Publish Directory:** `dist`
 
 ### Updating the GitHub Repository "About" Section (Manual Step)
