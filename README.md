@@ -112,7 +112,7 @@ Core capabilities across both modes:
 
 ## Demo Walkthrough
 
-Open [https://syncload05.netlify.app](https://syncload-05.vercel.app/) (or `http://localhost:3000` locally) and click **Guided Demo** in the top bar. The walkthrough automatically runs in **Simulation Mode** so the live database is never altered.
+Open [https://syncload-05.vercel.app/](https://syncload-05.vercel.app/) (or `http://localhost:3000` locally) and click **Guided Demo** in the top bar. The walkthrough automatically runs in **Simulation Mode** so the live database is never altered.
 
 | Step | View | What to Observe |
 | :---: | :--- | :--- |
@@ -380,7 +380,7 @@ npm run build
 
 SyncLoad builds to a static Single Page Application in `dist/`:
 
-- **Live Netlify Site:** [https://syncload05.netlify.app](https://syncload-05.vercel.app/)
+- **Live Netlify Site:** [https://syncload-05.vercel.app/](https://syncload-05.vercel.app/)
 - **Build Command:** `npm run build` · **Publish Directory:** `dist`
 
 ### Updating the GitHub Repository "About" Section (Manual Step)
