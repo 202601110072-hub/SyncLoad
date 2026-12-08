@@ -15,3 +15,4 @@ export * from './liveAdapter';
 export * from './multiCsv';
 export * from './analytics';
 export * from './intelligence';
+export * from './proposals';

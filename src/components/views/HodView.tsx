@@ -30,7 +30,7 @@ import { useAnimatedNumber } from '../../hooks/useAnimatedNumber';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { EmptyRadarState, SkylineViewportSkeleton } from '../ui/StatePrimitives';
 import { Heatmap2DView } from './Heatmap2DView';
-import { FlattenProposalPanel } from './FlattenProposalPanel';
+import { OptimizationApprovalCenter } from './OptimizationApprovalCenter';
 import { WorkloadDistributionChart } from './WorkloadDistributionChart';
 import { WorkloadTimelineView } from './WorkloadTimelineView';
 import {
@@ -71,6 +71,10 @@ export function HodView() {
     report,
     metrics,
     settings,
+    simProposals,
+    liveProposals,
+    activeProposalId,
+    liveProposalSaving,
     flattenProposal,
     flattenPreviewMode,
     proposalApplied,
@@ -92,11 +96,11 @@ export function HodView() {
     resetAnalyticsFilters,
     loadTaskIntoDraft,
     runFlattenPeaks,
+    selectProposal,
+    approveProposal,
+    rejectProposal,
     setFlattenPreviewMode,
-    applyFlattenProposal,
-    approveLiveFlattenProposal,
     seedLiveStarterSample,
-    dismissFlattenProposal,
     undoLastFlatten,
     resetDemoData,
   } = useRadarStore();
@@ -185,8 +189,7 @@ export function HodView() {
     ? flattenProposal!.beforeReport.weeks
     : null;
 
-  const isProposalPendingApply =
-    Boolean(flattenProposal?.improved) && !proposalApplied;
+  const modeProposals = appMode === 'live' ? liveProposals : simProposals;
 
   const animPeak = useAnimatedNumber(activeMetrics.peakWeeklyLoad, 1600);
   const animStudentWeeks = useAnimatedNumber(activeMetrics.studentWeeksOverCap, 1600);
@@ -445,15 +448,15 @@ export function HodView() {
             </button>
           )}
 
-          {/* Signature Primary CTA: Flatten Peaks */}
+          {/* Signature Primary CTA: Flatten Peaks (always generates a Pending Approval proposal) */}
           <button
             type="button"
             onClick={() => {
               setHodSceneTab('skyline');
-              runFlattenPeaks(false);
+              runFlattenPeaks();
             }}
-            disabled={!canFlatten && !flattenProposal}
-            className="cwr-btn-primary inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-4.5 py-2 text-xs font-semibold tracking-[-0.01em]"
+            disabled={liveBusy || liveProposalSaving || (!canFlatten && tasks.length === 0)}
+            className="cwr-btn-primary inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-4.5 py-2 text-xs font-semibold tracking-[-0.01em] disabled:opacity-40"
           >
             <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
             Flatten Peaks
@@ -719,27 +722,40 @@ export function HodView() {
         </div>
       </section>
 
-      {/* Explainable Flatten Peaks Proposal Panel (also renders unresolvable diagnostics when no shift helps) */}
-      {flattenProposal &&
-        (flattenProposal.improved ||
-          (flattenProposal.unresolvableConstraints?.length ?? 0) > 0) && (
-          <FlattenProposalPanel
-            proposal={flattenProposal}
-            previewMode={flattenPreviewMode}
-            isPendingApply={isProposalPendingApply}
-            lockedTasks={lockedTasks}
-            courses={courses}
-            weeklyCapHours={settings.weeklyCapHours}
-            appMode={appMode}
-            canApproveLive={userProfile?.role === 'hod'}
-            liveBusy={liveBusy}
-            onChangePreviewMode={(mode) => setFlattenPreviewMode(mode)}
-            onApply={applyFlattenProposal}
-            onApproveLive={(note) => approveLiveFlattenProposal(note)}
-            onDismiss={dismissFlattenProposal}
-            onSelectWeek={(wk) => setSelectedWeekIndex(wk)}
-          />
-        )}
+      {/* Formal HOD Review Dashboard: Optimization Approval Center */}
+      <OptimizationApprovalCenter
+        appMode={appMode}
+        proposals={modeProposals}
+        activeProposalId={activeProposalId}
+        unimprovedResult={flattenProposal && !flattenProposal.improved ? flattenProposal : null}
+        previewMode={flattenPreviewMode}
+        tasks={tasks}
+        students={students}
+        courses={courses}
+        logs={logs}
+        settings={settings}
+        lockedTasks={lockedTasks}
+        canFlatten={canFlatten}
+        actorUid={appMode === 'live' ? authUser?.uid ?? '' : 'sim-hod'}
+        actorName={
+          appMode === 'live'
+            ? userProfile?.displayName || authUser?.displayName || 'HOD Coordinator'
+            : 'Simulated HOD (Local)'
+        }
+        actorRole={userProfile?.role ?? null}
+        actorEmailVerified={Boolean(authUser?.emailVerified)}
+        liveBusy={liveBusy}
+        liveProposalSaving={liveProposalSaving}
+        onGenerateProposal={() => {
+          setHodSceneTab('skyline');
+          runFlattenPeaks();
+        }}
+        onSelectProposal={selectProposal}
+        onChangePreviewMode={(mode) => setFlattenPreviewMode(mode)}
+        onApproveProposal={approveProposal}
+        onRejectProposal={rejectProposal}
+        onSelectWeek={(wk) => setSelectedWeekIndex(wk)}
+      />
 
       {/* Multi-Facet Academic Filters */}
       <AnalyticsFilterBar

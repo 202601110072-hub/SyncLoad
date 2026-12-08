@@ -80,11 +80,16 @@ export interface OptimizationAuditRecord {
   moveCount: number;
   beforePeakHours: number;
   afterPeakHours: number;
+  peakReductionPercent?: number;
   beforeStudentWeeksOver: number;
   afterStudentWeeksOver: number;
   summary: string;
-  status: 'approved';
+  status: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'approved';
   createdAtIso: string;
+  createdByName?: string;
+  reviewedByName?: string;
+  reviewedAtIso?: string;
+  decisionNote?: string;
 }
 
 export interface LiveDatasetBundle {

@@ -1,18 +1,29 @@
 import { create } from 'zustand';
 import {
   DEFAULT_ANALYTICS_FILTERS,
+  MAX_STORED_PROPOSALS,
   STORAGE_VERSION,
   adaptLiveDatasetToEngine,
   addDays,
+  applyApprovedProposalTasks,
   buildSimulationMetadata,
+  canUserReviewProposal,
+  clearSimulationProposals,
   computeHeadlineMetrics,
+  computeScheduleFingerprint,
   computeSemesterLoad,
   countLiveRecords,
+  createOptimizationProposal,
   emptyLiveDataset,
   flattenPeaks,
   generateSeedData,
   getWeekIndex,
+  loadSimulationProposals,
+  markProposalApproved,
+  markProposalRejected,
+  saveSimulationProposals,
   validatePersistedPayload,
+  validateProposalForApproval,
 } from '../engine';
 import type {
   ActualLog,
@@ -29,6 +40,7 @@ import type {
   LiveDatasetBundle,
   LiveTableCounts,
   OptimizationAuditRecord,
+  OptimizationProposalRecord,
   Role,
   SemesterLoadReport,
   Settings,
@@ -38,9 +50,11 @@ import type {
 } from '../engine';
 import { formatFriendlyDbError, type ConnectivityState } from '../lib/firebase';
 import {
-  approveAndSaveFlattenProposal,
+  approveLiveOptimizationProposalAtomic,
+  createLiveOptimizationProposal,
   deleteAssignmentAndDeadline,
   loadAllLiveData,
+  rejectLiveOptimizationProposal,
   seedCompactStarterSample,
   upsertAssignmentAndDeadline,
   upsertStudentWorkloadLog,
@@ -142,7 +156,13 @@ export interface RadarState {
   report: SemesterLoadReport;
   metrics: HeadlineMetrics;
 
-  // Snapshot before Flatten Peaks for animation & undo
+  // Formal HOD Optimization Approval Workflow (strictly isolated by mode)
+  simProposals: OptimizationProposalRecord[];
+  liveProposals: OptimizationProposalRecord[];
+  activeProposalId: string | null;
+  liveProposalSaving: boolean;
+
+  // Snapshot before Flatten Peaks for non-destructive 3D preview & undo
   flattenProposal: FlattenResult | null;
   flattenPreviewMode: 'current' | 'before' | 'after';
   proposalApplied: boolean;
@@ -196,8 +216,17 @@ export interface RadarState {
   logActualHours: (taskId: string, studentId: string, hours: number) => void;
   updateSettings: (patch: Partial<Settings>) => void;
 
-  // Optimizer actions
-  runFlattenPeaks: (autoApply?: boolean) => FlattenResult;
+  // Optimizer & formal HOD approval workflow actions
+  runFlattenPeaks: () => FlattenResult;
+  selectProposal: (proposalId: string | null) => void;
+  approveProposal: (
+    proposalId: string,
+    note?: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  rejectProposal: (
+    proposalId: string,
+    reason?: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
   setFlattenPreviewMode: (mode: 'current' | 'before' | 'after') => void;
   applyFlattenProposal: () => void;
   dismissFlattenProposal: () => void;
@@ -508,6 +537,8 @@ export const useRadarStore = create<RadarState>((set, get) => {
     };
   };
 
+  const initialSimProposals = loadSimulationProposals();
+
   return {
     appMode: 'simulation',
     datasetMeta: initialSimMeta,
@@ -518,6 +549,10 @@ export const useRadarStore = create<RadarState>((set, get) => {
     liveSyncStatus: 'idle',
     liveLastSyncedAt: null,
     liveError: null,
+    simProposals: initialSimProposals,
+    liveProposals: [],
+    activeProposalId: initialSimProposals[0]?.id ?? null,
+    liveProposalSaving: false,
     liveConnectivity: 'checking',
     liveBusy: false,
 
@@ -781,7 +816,6 @@ export const useRadarStore = create<RadarState>((set, get) => {
       set({
         logs: nextLogs,
         ...derived,
-        flattenProposal: null,
         flattenPreviewMode: 'current',
         proposalApplied: false,
       });
@@ -809,15 +843,15 @@ export const useRadarStore = create<RadarState>((set, get) => {
       set({
         settings: nextSettings,
         ...derived,
-        flattenProposal: null,
         flattenPreviewMode: 'current',
         proposalApplied: false,
       });
       persistCurrent();
     },
 
-    runFlattenPeaks: (autoApply = false) => {
+    runFlattenPeaks: () => {
       const s = get();
+      // Always analyze active schedule without ever modifying active tasks.
       const result = flattenPeaks(
         s.tasks,
         s.students,
@@ -842,44 +876,345 @@ export const useRadarStore = create<RadarState>((set, get) => {
         return result;
       }
 
-      // Safety guard: never auto-modify live database deadlines
-      const shouldAutoApply = autoApply && s.appMode === 'simulation';
+      const actorUid =
+        s.appMode === 'live'
+          ? s.authUser?.uid ?? 'anonymous'
+          : 'sim-hod';
+      const actorName =
+        s.appMode === 'live'
+          ? s.userProfile?.displayName || s.authUser?.displayName || 'HOD Coordinator'
+          : 'Simulated HOD (Local)';
 
-      if (shouldAutoApply) {
-        const nextMoved = s.tasksMovedCount + result.afterMetrics.tasksMoved;
+      const proposal = createOptimizationProposal({
+        result,
+        mode: s.appMode,
+        courses: s.courses,
+        faculty: s.faculty,
+        students: s.students,
+        logs: s.logs,
+        settings: s.settings,
+        createdByUid: actorUid,
+        createdByName: actorName,
+      });
+
+      if (s.appMode === 'simulation') {
+        const nextSim = [proposal, ...s.simProposals].slice(0, MAX_STORED_PROPOSALS);
+        saveSimulationProposals(nextSim);
         set((prev) => ({
-          tasks: result.afterTasks,
-          report: result.afterReport,
-          metrics: { ...result.afterMetrics, tasksMoved: nextMoved },
-          tasksMovedCount: nextMoved,
-          flattenProposal: result,
-          flattenPreviewMode: 'after',
-          proposalApplied: true,
-          flattenAnimTrigger: prev.flattenAnimTrigger + 1,
-          lastAppliedUndoTasks: result.beforeTasks,
-          lastAppliedBeforeMetrics: result.beforeMetrics,
-          lastAppliedBeforeMovedCount: s.tasksMovedCount,
-        }));
-        persistCurrent();
-      } else {
-        set((prev) => ({
+          simProposals: nextSim,
+          activeProposalId: proposal.id,
           flattenProposal: result,
           flattenPreviewMode: 'after',
           proposalApplied: false,
           flattenAnimTrigger: prev.flattenAnimTrigger + 1,
         }));
-        const swSaved =
-          result.beforeMetrics.studentWeeksOverCap -
-          result.afterMetrics.studentWeeksOverCap;
         get().showToast(
-          s.appMode === 'live'
-            ? `Proposed ${result.moves.length} move${result.moves.length === 1 ? '' : 's'} (−${swSaved} overloaded student-wk${swSaved === 1 ? '' : 's'}). Review and confirm HOD approval to save to database.`
-            : `Proposed ${result.moves.length} move${result.moves.length === 1 ? '' : 's'} (−${swSaved} overloaded student-wk${swSaved === 1 ? '' : 's'}). Review and click Apply to commit.`,
+          `Proposal ${proposal.id} created (Pending Approval) — ${proposal.moveCount} assignment${proposal.moveCount === 1 ? '' : 's'} proposed, peak −${proposal.peakReductionPercent.toFixed(1)}%. Original schedule unchanged.`,
+          'info',
+        );
+        return result;
+      }
+
+      // Live Data Mode: NEVER modify active deadlines. Save PENDING_APPROVAL proposal to Firestore if verified HOD.
+      const nextLive = [proposal, ...s.liveProposals].slice(0, MAX_STORED_PROPOSALS);
+      set((prev) => ({
+        liveProposals: nextLive,
+        activeProposalId: proposal.id,
+        flattenProposal: result,
+        flattenPreviewMode: 'after',
+        proposalApplied: false,
+        flattenAnimTrigger: prev.flattenAnimTrigger + 1,
+      }));
+
+      const canPersistLive = Boolean(
+        s.authUser?.emailVerified && s.userProfile?.role === 'hod',
+      );
+      if (canPersistLive && s.authUser) {
+        const uid = s.authUser.uid;
+        set({ liveProposalSaving: true });
+        void createLiveOptimizationProposal(uid, actorName, proposal)
+          .then(() => {
+            const latest = get();
+            const auditEntry: OptimizationAuditRecord = {
+              id: proposal.id,
+              approvedByUid: uid,
+              moveCount: proposal.moveCount,
+              beforePeakHours: proposal.beforePeakHours,
+              afterPeakHours: proposal.afterPeakHours,
+              peakReductionPercent: proposal.peakReductionPercent,
+              beforeStudentWeeksOver: proposal.beforeStudentWeeksOver,
+              afterStudentWeeksOver: proposal.afterStudentWeeksOver,
+              summary: proposal.summary,
+              status: 'PENDING_APPROVAL',
+              createdAtIso: proposal.createdAtIso,
+              createdByName: actorName,
+            };
+            set({
+              liveAudits: [
+                auditEntry,
+                ...latest.liveAudits.filter((a) => a.id !== proposal.id),
+              ].slice(0, MAX_STORED_PROPOSALS),
+            });
+            get().showToast(
+              `Proposal ${proposal.id} saved as Pending Approval in Firestore. Original live schedule unchanged.`,
+              'info',
+            );
+          })
+          .catch((err) => {
+            get().showToast(
+              `Proposal generated locally for preview, but Firestore save failed: ${formatFriendlyDbError(err)}`,
+              'warning',
+            );
+          })
+          .finally(() => {
+            set({ liveProposalSaving: false });
+          });
+      } else {
+        get().showToast(
+          `Preview proposal ${proposal.id} generated (${proposal.moveCount} shifts). Only a verified HOD can save and approve Live proposals.`,
           'info',
         );
       }
 
       return result;
+    },
+
+    selectProposal: (proposalId) => {
+      const s = get();
+      if (!proposalId) {
+        set({
+          activeProposalId: null,
+          flattenProposal: null,
+          flattenPreviewMode: 'current',
+          proposalApplied: false,
+        });
+        return;
+      }
+      const list = s.appMode === 'live' ? s.liveProposals : s.simProposals;
+      const found = list.find((p) => p.id === proposalId);
+      if (!found) return;
+      const currentFp = computeScheduleFingerprint(s.tasks, s.logs, s.settings);
+      const isPendingFresh =
+        found.status === 'PENDING_APPROVAL' &&
+        found.scheduleFingerprint === currentFp;
+      set({
+        activeProposalId: found.id,
+        flattenProposal: found.result ?? null,
+        flattenPreviewMode: found.result && isPendingFresh ? 'after' : 'current',
+        proposalApplied: found.status === 'APPROVED',
+      });
+    },
+
+    approveProposal: async (proposalId, note) => {
+      const s = get();
+      const list = s.appMode === 'live' ? s.liveProposals : s.simProposals;
+      const proposal = list.find((p) => p.id === proposalId);
+      if (!proposal) {
+        const error = `Proposal ${proposalId} could not be found in ${s.appMode === 'live' ? 'Live Data' : 'Simulation'} Mode.`;
+        get().showToast(error, 'warning');
+        return { ok: false, error };
+      }
+
+      const actorUid =
+        s.appMode === 'live' ? s.authUser?.uid ?? '' : 'sim-hod';
+      const actorName =
+        s.appMode === 'live'
+          ? s.userProfile?.displayName || s.authUser?.displayName || 'HOD Coordinator'
+          : 'Simulated HOD (Local)';
+
+      const validation = validateProposalForApproval(
+        proposal,
+        s.tasks,
+        s.students,
+        s.courses,
+        s.logs,
+        s.settings,
+        {
+          mode: s.appMode,
+          uid: actorUid,
+          displayName: actorName,
+          role: s.userProfile?.role ?? null,
+          emailVerified: Boolean(s.authUser?.emailVerified),
+        },
+      );
+
+      if (!validation.valid) {
+        const error = validation.reasons[0] ?? 'Proposal failed pre-approval validation.';
+        get().showToast(error, 'warning');
+        return { ok: false, error };
+      }
+
+      if (s.appMode === 'simulation') {
+        const beforeTasksSnapshot = s.tasks.map((t) => ({ ...t }));
+        const beforeMetricsSnapshot = { ...s.metrics };
+        const beforeMovedCount = s.tasksMovedCount;
+        const nextTasks = applyApprovedProposalTasks(s.tasks, proposal);
+        const nextMoved = s.tasksMovedCount + proposal.moveCount;
+        const derived = computeDerived(
+          s.students,
+          s.courses,
+          nextTasks,
+          s.logs,
+          s.settings,
+          nextMoved,
+        );
+        const approvedRecord = markProposalApproved(
+          proposal,
+          { uid: actorUid, displayName: actorName },
+          new Date().toISOString(),
+          note,
+        );
+        const nextSim = s.simProposals.map((p) =>
+          p.id === proposal.id ? approvedRecord : p,
+        );
+        saveSimulationProposals(nextSim);
+
+        set((prev) => ({
+          tasks: nextTasks,
+          datasetMeta: buildSimulationMetadata(s.students, s.courses, nextTasks),
+          ...derived,
+          tasksMovedCount: nextMoved,
+          simProposals: nextSim,
+          activeProposalId: approvedRecord.id,
+          flattenProposal: approvedRecord.result ?? prev.flattenProposal,
+          flattenPreviewMode: 'current',
+          proposalApplied: true,
+          flattenAnimTrigger: prev.flattenAnimTrigger + 1,
+          lastAppliedUndoTasks: beforeTasksSnapshot,
+          lastAppliedBeforeMetrics: beforeMetricsSnapshot,
+          lastAppliedBeforeMovedCount: beforeMovedCount,
+        }));
+        persistCurrent();
+        get().showToast(
+          `Simulated approval committed for ${proposal.id} (${proposal.moveCount} shift${proposal.moveCount === 1 ? '' : 's'}, peak ${proposal.beforePeakHours.toFixed(1)}h → ${derived.metrics.peakWeeklyLoad.toFixed(1)}h).`,
+          'success',
+        );
+        return { ok: true };
+      }
+
+      // Live Data Mode: atomic Firestore transaction (deadlines + proposal transition together)
+      set({ liveBusy: true });
+      try {
+        await approveLiveOptimizationProposalAtomic(
+          actorUid,
+          actorName,
+          proposal,
+          note,
+        );
+        const approvedRecord = markProposalApproved(
+          proposal,
+          { uid: actorUid, displayName: actorName },
+          new Date().toISOString(),
+          note,
+        );
+        await get().refreshLiveDataset(true);
+        // Preserve in-memory result reference on the approved record for immediate chart review
+        set((prev) => ({
+          liveProposals: prev.liveProposals.map((p) =>
+            p.id === approvedRecord.id
+              ? { ...p, result: approvedRecord.result, weekDeltas: approvedRecord.weekDeltas }
+              : p,
+          ),
+          activeProposalId: approvedRecord.id,
+          flattenProposal: null,
+          flattenPreviewMode: 'current',
+          proposalApplied: true,
+          flattenAnimTrigger: prev.flattenAnimTrigger + 1,
+        }));
+        get().showToast(
+          `Proposal ${proposal.id} approved atomically — ${proposal.moveCount} live deadline${proposal.moveCount === 1 ? '' : 's'} updated in Firestore.`,
+          'success',
+        );
+        return { ok: true };
+      } catch (err) {
+        const error = formatFriendlyDbError(err);
+        get().showToast(error, 'warning');
+        return { ok: false, error };
+      } finally {
+        set({ liveBusy: false });
+      }
+    },
+
+    rejectProposal: async (proposalId, reason) => {
+      const s = get();
+      const list = s.appMode === 'live' ? s.liveProposals : s.simProposals;
+      const proposal = list.find((p) => p.id === proposalId);
+      if (!proposal) {
+        const error = `Proposal ${proposalId} could not be found.`;
+        get().showToast(error, 'warning');
+        return { ok: false, error };
+      }
+
+      const auth = canUserReviewProposal(
+        s.appMode,
+        s.userProfile?.role ?? null,
+        Boolean(s.authUser?.emailVerified),
+      );
+      if (!auth.allowed) {
+        const error = auth.reason ?? 'Unauthorized to reject this proposal.';
+        get().showToast(error, 'warning');
+        return { ok: false, error };
+      }
+
+      if (proposal.status !== 'PENDING_APPROVAL') {
+        const error = `Proposal ${proposal.id} is already ${proposal.status} and cannot be rejected.`;
+        get().showToast(error, 'warning');
+        return { ok: false, error };
+      }
+
+      const actorUid =
+        s.appMode === 'live' ? s.authUser?.uid ?? '' : 'sim-hod';
+      const actorName =
+        s.appMode === 'live'
+          ? s.userProfile?.displayName || s.authUser?.displayName || 'HOD Coordinator'
+          : 'Simulated HOD (Local)';
+
+      if (s.appMode === 'simulation') {
+        const rejectedRecord = markProposalRejected(
+          proposal,
+          { uid: actorUid, displayName: actorName },
+          new Date().toISOString(),
+          reason,
+        );
+        const nextSim = s.simProposals.map((p) =>
+          p.id === proposal.id ? rejectedRecord : p,
+        );
+        saveSimulationProposals(nextSim);
+        set({
+          simProposals: nextSim,
+          activeProposalId: rejectedRecord.id,
+          flattenPreviewMode: 'current',
+          proposalApplied: false,
+        });
+        get().showToast(
+          `Proposal ${proposal.id} rejected. Original schedule preserved unchanged.`,
+          'info',
+        );
+        return { ok: true };
+      }
+
+      set({ liveBusy: true });
+      try {
+        await rejectLiveOptimizationProposal(actorUid, actorName, proposal.id, reason);
+        await get().refreshLiveDataset(true);
+        set({
+          activeProposalId: proposal.id,
+          flattenProposal: null,
+          flattenPreviewMode: 'current',
+          proposalApplied: false,
+        });
+        get().showToast(
+          `Proposal ${proposal.id} rejected in Firestore. Original live schedule unchanged.`,
+          'info',
+        );
+        return { ok: true };
+      } catch (err) {
+        const error = formatFriendlyDbError(err);
+        get().showToast(error, 'warning');
+        return { ok: false, error };
+      } finally {
+        set({ liveBusy: false });
+      }
     },
 
     setFlattenPreviewMode: (mode) =>
@@ -890,32 +1225,9 @@ export const useRadarStore = create<RadarState>((set, get) => {
 
     applyFlattenProposal: () => {
       const s = get();
-      if (s.appMode === 'live') {
-        get().showToast(
-          'Live deadlines require explicit HOD approval via the Review & Approve modal.',
-          'warning',
-        );
-        return;
+      if (s.activeProposalId) {
+        void get().approveProposal(s.activeProposalId);
       }
-      const prop = s.flattenProposal;
-      if (!prop || !prop.improved || s.proposalApplied) return;
-      const nextMoved = s.tasksMovedCount + prop.afterMetrics.tasksMoved;
-      set({
-        tasks: prop.afterTasks,
-        report: prop.afterReport,
-        metrics: { ...prop.afterMetrics, tasksMoved: nextMoved },
-        tasksMovedCount: nextMoved,
-        lastAppliedUndoTasks: prop.beforeTasks,
-        lastAppliedBeforeMetrics: prop.beforeMetrics,
-        lastAppliedBeforeMovedCount: s.tasksMovedCount,
-        flattenPreviewMode: 'after',
-        proposalApplied: true,
-      });
-      persistCurrent();
-      get().showToast(
-        `Applied ${prop.moves.length} moves — peak load dropped ${prop.beforeMetrics.peakWeeklyLoad.toFixed(1)}h → ${prop.afterMetrics.peakWeeklyLoad.toFixed(1)}h.`,
-        'success',
-      );
     },
 
     dismissFlattenProposal: () =>
@@ -939,6 +1251,7 @@ export const useRadarStore = create<RadarState>((set, get) => {
       );
       set((prev) => ({
         tasks: s.lastAppliedUndoTasks!,
+        datasetMeta: buildSimulationMetadata(s.students, s.courses, s.lastAppliedUndoTasks!),
         tasksMovedCount: restoredMoved,
         ...derived,
         flattenProposal: null,
@@ -950,7 +1263,7 @@ export const useRadarStore = create<RadarState>((set, get) => {
         lastAppliedBeforeMovedCount: 0,
       }));
       persistCurrent();
-      get().showToast('Restored deadlines prior to Flatten Peaks.', 'info');
+      get().showToast('Restored simulated deadlines prior to the last approved proposal.', 'info');
     },
 
     setAppMode: (mode) => {
@@ -983,6 +1296,7 @@ export const useRadarStore = create<RadarState>((set, get) => {
           demoActive: false,
           demoPlaying: false,
           analyticsFilters: { ...DEFAULT_ANALYTICS_FILTERS },
+          activeProposalId: s.liveProposals[0]?.id ?? null,
           ...projected,
         });
         if (s.userProfile && s.authUser?.emailVerified) {
@@ -998,6 +1312,7 @@ export const useRadarStore = create<RadarState>((set, get) => {
           simSnapshot.settings,
           simSnapshot.tasksMovedCount,
         );
+        const topSim = s.simProposals[0] ?? null;
         set({
           appMode: 'simulation',
           departmentName: seed.departmentName,
@@ -1018,9 +1333,10 @@ export const useRadarStore = create<RadarState>((set, get) => {
           lastAppliedUndoTasks: simSnapshot.lastAppliedUndoTasks,
           lastAppliedBeforeMetrics: simSnapshot.lastAppliedBeforeMetrics,
           lastAppliedBeforeMovedCount: simSnapshot.lastAppliedBeforeMovedCount,
+          activeProposalId: topSim?.id ?? null,
           flattenProposal: null,
           flattenPreviewMode: 'current',
-          proposalApplied: false,
+          proposalApplied: topSim?.status === 'APPROVED',
           selectedWeekIndex: null,
           selectedStudentModalId: null,
           analyticsFilters: { ...DEFAULT_ANALYTICS_FILTERS },
@@ -1034,7 +1350,10 @@ export const useRadarStore = create<RadarState>((set, get) => {
         const cleared = emptyLiveDataset();
         const extra =
           s.appMode === 'live'
-            ? projectLiveBundleIntoState(cleared, s.settings, '', '', null)
+            ? {
+                ...projectLiveBundleIntoState(cleared, s.settings, '', '', null),
+                activeProposalId: null,
+              }
             : {};
         set({
           authReady: ready,
@@ -1043,6 +1362,7 @@ export const useRadarStore = create<RadarState>((set, get) => {
           liveBundle: cleared,
           liveCounts: countLiveRecords(cleared),
           liveAudits: [],
+          liveProposals: [],
           liveSyncStatus: 'idle',
           liveLastSyncedAt: null,
           liveError: null,
@@ -1085,6 +1405,19 @@ export const useRadarStore = create<RadarState>((set, get) => {
       try {
         const res = await loadAllLiveData(s.userProfile);
         const latest = get();
+        // Preserve in-memory full engine FlattenResult / weekDeltas for matching proposal IDs
+        const prevById = new Map(latest.liveProposals.map((p) => [p.id, p]));
+        const mergedProposals = res.proposals.map((p) => {
+          const prev = prevById.get(p.id);
+          if (!prev) return p;
+          return {
+            ...p,
+            result: prev.result,
+            weekDeltas: prev.weekDeltas.length > 0 ? prev.weekDeltas : p.weekDeltas,
+            beforeStudentsOverUnique: prev.beforeStudentsOverUnique || p.beforeStudentsOverUnique,
+            afterStudentsOverUnique: prev.afterStudentsOverUnique || p.afterStudentsOverUnique,
+          };
+        });
         const liveProjection =
           latest.appMode === 'live'
             ? projectLiveBundleIntoState(
@@ -1095,10 +1428,18 @@ export const useRadarStore = create<RadarState>((set, get) => {
                 latest.userProfile,
               )
             : {};
+        const nextActiveId =
+          latest.appMode === 'live'
+            ? mergedProposals.some((p) => p.id === latest.activeProposalId)
+              ? latest.activeProposalId
+              : mergedProposals[0]?.id ?? null
+            : latest.activeProposalId;
         set({
           liveBundle: res.bundle,
           liveCounts: res.counts,
           liveAudits: res.audits,
+          liveProposals: mergedProposals,
+          activeProposalId: nextActiveId,
           liveSyncStatus: 'synced',
           liveLastSyncedAt: res.syncedAtIso,
           liveError: null,
@@ -1328,42 +1669,9 @@ export const useRadarStore = create<RadarState>((set, get) => {
 
     approveLiveFlattenProposal: async (note) => {
       const s = get();
-      if (s.appMode !== 'live') return false;
-      if (!s.authUser || s.userProfile?.role !== 'hod') {
-        get().showToast(
-          'Only an authorized HOD account can approve and persist deadline shifts.',
-          'warning',
-        );
-        return false;
-      }
-      const prop = s.flattenProposal;
-      if (!prop || !prop.improved) return false;
-
-      set({ liveBusy: true });
-      try {
-        const audit = await approveAndSaveFlattenProposal(
-          s.authUser.uid,
-          prop,
-          s.liveBundle.deadlines,
-          note,
-        );
-        await get().refreshLiveDataset(true);
-        set({
-          flattenProposal: null,
-          flattenPreviewMode: 'current',
-          proposalApplied: false,
-        });
-        get().showToast(
-          `Approved & saved ${audit.moveCount} deadline shift${audit.moveCount === 1 ? '' : 's'} to Firestore (audit ${audit.id}).`,
-          'success',
-        );
-        return true;
-      } catch (err) {
-        get().showToast(formatFriendlyDbError(err), 'warning');
-        return false;
-      } finally {
-        set({ liveBusy: false });
-      }
+      if (s.appMode !== 'live' || !s.activeProposalId) return false;
+      const res = await get().approveProposal(s.activeProposalId, note);
+      return res.ok;
     },
 
     setAnalyticsFilters: (patch) =>
@@ -1422,6 +1730,7 @@ export const useRadarStore = create<RadarState>((set, get) => {
         lastAppliedBeforeMetrics: null,
         lastAppliedBeforeMovedCount: 0,
       };
+      clearSimulationProposals();
       set((prev) => ({
         appMode: 'simulation',
         departmentName: fresh.departmentName,
@@ -1436,6 +1745,8 @@ export const useRadarStore = create<RadarState>((set, get) => {
         datasetMeta: freshMeta,
         unscheduledAssignmentsCount: 0,
         ...derived,
+        simProposals: [],
+        activeProposalId: null,
         flattenProposal: null,
         flattenPreviewMode: 'current',
         proposalApplied: false,
@@ -1452,7 +1763,7 @@ export const useRadarStore = create<RadarState>((set, get) => {
       }));
       persistCurrent();
       if (!silent) {
-        get().showToast('Simulation dataset reset to seeded CSE Semester 5 baseline.', 'info');
+        get().showToast('Simulation dataset and proposal history reset to baseline.', 'info');
       }
     },
 

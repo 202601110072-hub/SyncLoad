@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  Clock,
   Database,
   History,
   RefreshCw,
   Shield,
   Sparkles,
   Users,
+  XCircle,
 } from 'lucide-react';
 import type { UserRbacRole } from '../../engine';
 import { firebaseProjectMeta, formatFriendlyDbError } from '../../lib/firebase';
@@ -330,41 +332,74 @@ export function LiveRoleManager() {
           Optimization Approval Audit Log
         </h3>
         <p className="text-xs text-slate-400">
-          Every human-approved Flatten Peaks reschedule applied to Live Data Mode writes an immutable record to{' '}
-          <span className="font-mono text-slate-300">optimization_proposals</span>.
+          Every Flatten Peaks optimization proposal persisted in Live Data Mode is tracked in{' '}
+          <span className="font-mono text-slate-300">optimization_proposals</span> with one-way
+          HOD transitions (<span className="font-mono">PENDING_APPROVAL → APPROVED / REJECTED</span>).
         </p>
 
         {liveAudits.length === 0 ? (
           <p className="text-xs text-slate-500">
-            No approved optimization proposals recorded yet.
+            No optimization proposals recorded in Firestore yet.
           </p>
         ) : (
           <div className="space-y-2">
-            {liveAudits.map((a) => (
-              <div
-                key={a.id}
-                className="flex flex-col gap-1.5 rounded-xl border border-slate-800 bg-[#030816] p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2 font-mono text-[11px] text-emerald-300">
-                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    {a.id} · {a.moveCount} move{a.moveCount === 1 ? '' : 's'}
+            {liveAudits.map((a) => {
+              const isPending = a.status === 'PENDING_APPROVAL';
+              const isRejected = a.status === 'REJECTED';
+              const toneClass = isPending
+                ? 'text-[#20C4E8]'
+                : isRejected
+                  ? 'text-rose-300'
+                  : 'text-[#18B6A4]';
+              const statusLabel = isPending
+                ? 'Pending Approval'
+                : isRejected
+                  ? 'Rejected'
+                  : 'Approved';
+              return (
+                <div
+                  key={a.id}
+                  className="flex flex-col gap-1.5 rounded-xl border border-slate-800 bg-[#030816] p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="space-y-0.5">
+                    <div className={`flex flex-wrap items-center gap-2 font-mono text-[11px] ${toneClass}`}>
+                      {isPending ? (
+                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : isRejected ? (
+                        <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>{statusLabel}</span>
+                      <span className="text-slate-400">
+                        · {a.id} · {a.moveCount} move{a.moveCount === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                    <p className="text-slate-200">{a.summary}</p>
+                    {a.reviewedByName && (
+                      <p className="text-[11px] text-slate-400">
+                        {isRejected ? 'Rejected' : 'Approved'} by {a.reviewedByName}
+                        {a.decisionNote ? ` — “${a.decisionNote}”` : ''}
+                      </p>
+                    )}
                   </div>
-                  <p className="text-slate-200">{a.summary}</p>
+                  <div className="shrink-0 text-right font-mono text-[11px] tabular-nums text-slate-400">
+                    <div>
+                      Peak {a.beforePeakHours.toFixed(1)}h → {a.afterPeakHours.toFixed(1)}h
+                      {typeof a.peakReductionPercent === 'number' && a.peakReductionPercent > 0
+                        ? ` (−${a.peakReductionPercent.toFixed(1)}%)`
+                        : ''}
+                    </div>
+                    <div>
+                      Stu-wk {a.beforeStudentWeeksOver} → {a.afterStudentWeeksOver}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {new Date(a.reviewedAtIso ?? a.createdAtIso).toLocaleString()}
+                    </div>
+                  </div>
                 </div>
-                <div className="shrink-0 text-right font-mono text-[11px] tabular-nums text-slate-400">
-                  <div>
-                    Peak {a.beforePeakHours.toFixed(1)}h → {a.afterPeakHours.toFixed(1)}h
-                  </div>
-                  <div>
-                    Stu-wk {a.beforeStudentWeeksOver} → {a.afterStudentWeeksOver}
-                  </div>
-                  <div className="text-[10px] text-slate-500">
-                    {new Date(a.createdAtIso).toLocaleString()}
-                  </div>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

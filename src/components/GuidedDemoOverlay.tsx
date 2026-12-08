@@ -148,16 +148,16 @@ export function GuidedDemoOverlay() {
     },
     {
       id: 'flatten-peaks',
-      title: '6. Flatten Peaks across the entire semester',
+      title: '6. Generate a Flatten Peaks approval proposal',
       durationSec: 12,
       getCaption: () =>
-        'Back on the HOD Skyline, Flatten Peaks greedily shifts up to 12 movable tasks within ±5 days while leaving both fixed university exams untouched. Watch every red tower glide below the 25h cap.',
+        'Back on the HOD Skyline, Flatten Peaks creates a formal Pending Approval proposal shifting up to 12 movable tasks within ±5 days while leaving fixed exams and the active schedule untouched until the HOD approves.',
       run: () => {
         const s = useRadarStore.getState();
         s.setActiveRole('hod');
         s.setHodSceneTab('skyline');
         s.setSkylineMetricMode('peak');
-        s.runFlattenPeaks(true);
+        s.runFlattenPeaks();
       },
     },
     {

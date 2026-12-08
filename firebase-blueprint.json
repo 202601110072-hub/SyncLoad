@@ -430,16 +430,40 @@
     },
     "OptimizationProposalAudit": {
       "title": "OptimizationProposalAudit",
-      "description": "Immutable human-approved record of an applied Flatten Peaks reschedule proposal.",
+      "description": "Formal HOD approval workflow proposal record (PENDING_APPROVAL -> APPROVED or REJECTED; immutable once decided).",
       "type": "object",
       "properties": {
-        "approvedByUid": {
+        "proposalId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING_APPROVAL", "APPROVED", "REJECTED"]
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "scheduleFingerprint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
         "moveCount": {
+          "type": "integer"
+        },
+        "stepCount": {
           "type": "integer"
         },
         "beforePeakHours": {
@@ -448,27 +472,93 @@
         "afterPeakHours": {
           "type": "number"
         },
+        "peakReductionPercent": {
+          "type": "number"
+        },
         "beforeStudentWeeksOver": {
           "type": "integer"
         },
         "afterStudentWeeksOver": {
           "type": "integer"
         },
+        "beforeTotalExcessHours": {
+          "type": "number"
+        },
+        "afterTotalExcessHours": {
+          "type": "number"
+        },
         "summary": {
           "type": "string",
           "minLength": 1,
           "maxLength": 600
         },
-        "status": {
+        "affected": {
+          "type": "object",
+          "description": "Native map summarizing affected subjects, faculty, student groups, and unique student count."
+        },
+        "improvedWeeksSummary": {
           "type": "string",
-          "enum": ["approved"]
+          "maxLength": 160
+        },
+        "increasedWeeksSummary": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "changes": {
+          "type": "array",
+          "description": "Bounded list (1..12) of native maps describing net rescheduled assignment changes."
+        },
+        "reviewedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reviewedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "decisionNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
         },
         "createdAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
         }
       },
-      "required": ["approvedByUid", "moveCount", "beforePeakHours", "afterPeakHours", "beforeStudentWeeksOver", "afterStudentWeeksOver", "summary", "status", "createdAt"]
+      "required": [
+        "proposalId",
+        "status",
+        "createdByUid",
+        "createdByName",
+        "scheduleFingerprint",
+        "moveCount",
+        "stepCount",
+        "beforePeakHours",
+        "afterPeakHours",
+        "peakReductionPercent",
+        "beforeStudentWeeksOver",
+        "afterStudentWeeksOver",
+        "beforeTotalExcessHours",
+        "afterTotalExcessHours",
+        "summary",
+        "affected",
+        "improvedWeeksSummary",
+        "increasedWeeksSummary",
+        "changes",
+        "reviewedByUid",
+        "reviewedByName",
+        "decisionNote",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {

@@ -7,6 +7,7 @@ import {
   limit,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -41,7 +42,14 @@ import {
   type UserRbacRole,
 } from '../engine/liveAdapter';
 import type { ImportEntityType } from '../engine/multiCsv';
-import type { FlattenResult } from '../engine/types';
+import {
+  MAX_DECISION_NOTE_LENGTH,
+  computePeakReductionPercent,
+  type OptimizationProposalRecord,
+  type ProposalAssignmentChange,
+  type ProposalStoredStatus,
+} from '../engine/proposals';
+import type { TaskType } from '../engine/types';
 
 export interface UserProfileDoc {
   uid: string;
@@ -56,6 +64,7 @@ export interface LiveLoadResponse {
   bundle: LiveDatasetBundle;
   counts: LiveTableCounts;
   audits: OptimizationAuditRecord[];
+  proposals: OptimizationProposalRecord[];
   syncedAtIso: string;
 }
 
@@ -362,7 +371,10 @@ export async function loadAllLiveData(profile: UserProfileDoc): Promise<LiveLoad
         }),
       );
 
-  const auditsPromise: Promise<OptimizationAuditRecord[]> =
+  const proposalsPromise: Promise<{
+    audits: OptimizationAuditRecord[];
+    proposals: OptimizationProposalRecord[];
+  }> =
     profile.role === 'hod' || profile.role === 'faculty'
       ? (async () => {
           try {
@@ -370,41 +382,59 @@ export async function loadAllLiveData(profile: UserProfileDoc): Promise<LiveLoad
               query(
                 collection(db, 'optimization_proposals'),
                 orderBy('createdAt', 'desc'),
-                limit(15),
+                limit(25),
               ),
             );
-            return snap.docs.map((docSnap) => {
+            const audits: OptimizationAuditRecord[] = [];
+            const proposals: OptimizationProposalRecord[] = [];
+            for (const docSnap of snap.docs) {
               const d = docSnap.data();
-              return {
-                id: docSnap.id,
-                approvedByUid: String(d.approvedByUid ?? ''),
-                moveCount: Number(d.moveCount ?? 0),
-                beforePeakHours: Number(d.beforePeakHours ?? 0),
-                afterPeakHours: Number(d.afterPeakHours ?? 0),
-                beforeStudentWeeksOver: Number(d.beforeStudentWeeksOver ?? 0),
-                afterStudentWeeksOver: Number(d.afterStudentWeeksOver ?? 0),
-                summary: String(d.summary ?? ''),
-                status: 'approved' as const,
-                createdAtIso: timestampToIso(d.createdAt),
-              };
-            });
+              const mapped = mapFirestoreProposalDoc(docSnap.id, d);
+              proposals.push(mapped);
+              audits.push({
+                id: mapped.id,
+                approvedByUid: mapped.reviewedByUid || mapped.createdByUid,
+                moveCount: mapped.moveCount,
+                beforePeakHours: mapped.beforePeakHours,
+                afterPeakHours: mapped.afterPeakHours,
+                peakReductionPercent: mapped.peakReductionPercent,
+                beforeStudentWeeksOver: mapped.beforeStudentWeeksOver,
+                afterStudentWeeksOver: mapped.afterStudentWeeksOver,
+                summary: mapped.summary,
+                status: mapped.status,
+                createdAtIso: mapped.createdAtIso,
+                createdByName: mapped.createdByName,
+                reviewedByName: mapped.reviewedByName,
+                reviewedAtIso: mapped.reviewedAtIso,
+                decisionNote: mapped.decisionNote,
+              });
+            }
+            return { audits, proposals };
           } catch (error) {
             handleFirestoreError(error, OperationType.LIST, 'optimization_proposals');
           }
         })()
-      : Promise.resolve([]);
+      : Promise.resolve({ audits: [], proposals: [] });
 
-  const [students, faculty, subjects, enrollments, assignments, deadlines, workloadRecords, audits] =
-    await Promise.all([
-      studentsPromise,
-      facultyPromise,
-      subjectsPromise,
-      enrollmentsPromise,
-      assignmentsPromise,
-      deadlinesPromise,
-      workloadPromise,
-      auditsPromise,
-    ]);
+  const [
+    students,
+    faculty,
+    subjects,
+    enrollments,
+    assignments,
+    deadlines,
+    workloadRecords,
+    proposalBundle,
+  ] = await Promise.all([
+    studentsPromise,
+    facultyPromise,
+    subjectsPromise,
+    enrollmentsPromise,
+    assignmentsPromise,
+    deadlinesPromise,
+    workloadPromise,
+    proposalsPromise,
+  ]);
 
   bundle.students = students.sort((a, b) => a.studentCode.localeCompare(b.studentCode));
   bundle.faculty = faculty.sort((a, b) => a.facultyCode.localeCompare(b.facultyCode));
@@ -417,7 +447,8 @@ export async function loadAllLiveData(profile: UserProfileDoc): Promise<LiveLoad
   return {
     bundle,
     counts: countLiveRecords(bundle),
-    audits,
+    audits: proposalBundle.audits,
+    proposals: proposalBundle.proposals,
     syncedAtIso: new Date().toISOString(),
   };
 }
@@ -973,94 +1004,366 @@ export async function upsertStudentWorkloadLog(
   }
 }
 
-/**
- * HOD-only explicit human-approved persistence of a Flatten Peaks proposal.
- * Consolidates final target date per moved task, updates deadlines/DL_<id> in
- * safe <= 6-doc batches, and records an immutable optimization_proposals audit entry.
- */
-export async function approveAndSaveFlattenProposal(
-  uid: string,
-  proposal: FlattenResult,
-  existingDeadlines: readonly DbDeadline[],
-  customNote?: string,
-): Promise<OptimizationAuditRecord> {
-  const finalDateByTask = new Map<string, string>();
-  const beforeDateByTask = new Map(proposal.beforeTasks.map((t) => [t.id, t.dueDate]));
-  for (const t of proposal.afterTasks) {
-    if (beforeDateByTask.get(t.id) !== t.dueDate) {
-      finalDateByTask.set(t.id, t.dueDate);
-    }
+function parseWeekListSummary(summary: unknown): number[] {
+  if (typeof summary !== 'string' || summary.trim().length === 0) return [];
+  const matches = summary.match(/\d+/g) ?? [];
+  return Array.from(
+    new Set(matches.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 52)),
+  ).sort((a, b) => a - b);
+}
+
+function normalizeTaskType(raw: unknown): TaskType {
+  if (
+    raw === 'quiz' ||
+    raw === 'labRecord' ||
+    raw === 'assignment' ||
+    raw === 'project' ||
+    raw === 'exam'
+  ) {
+    return raw;
   }
+  return 'assignment';
+}
 
-  const deadlineMap = new Map(existingDeadlines.map((d) => [d.assignmentId, d]));
-  const updates = Array.from(finalDateByTask.entries()).map(([assignmentId, deadlineDate]) => ({
-    assignmentId,
-    deadlineDate,
-    existing: deadlineMap.get(assignmentId),
-  }));
+function mapFirestoreProposalDoc(
+  id: string,
+  d: Record<string, unknown>,
+): OptimizationProposalRecord {
+  const rawStatus = String(d.status ?? '');
+  const status: ProposalStoredStatus =
+    rawStatus === 'PENDING_APPROVAL'
+      ? 'PENDING_APPROVAL'
+      : rawStatus === 'REJECTED'
+        ? 'REJECTED'
+        : 'APPROVED'; // supports both 'APPROVED' and legacy lowercase 'approved'
 
-  if (updates.length === 0) {
-    throw new Error('No net deadline changes to persist.');
-  }
+  const beforePeakHours = Number(d.beforePeakHours ?? 0);
+  const afterPeakHours = Number(d.afterPeakHours ?? 0);
+  const peakReductionPercent =
+    typeof d.peakReductionPercent === 'number'
+      ? d.peakReductionPercent
+      : computePeakReductionPercent(beforePeakHours, afterPeakHours);
 
-  for (let i = 0; i < updates.length; i += FK_BATCH_SIZE) {
-    const chunk = updates.slice(i, i + FK_BATCH_SIZE);
-    const batch = writeBatch(db);
-    for (const u of chunk) {
-      const ref = doc(db, 'deadlines', `DL_${u.assignmentId}`);
-      batch.update(ref, {
-        deadlineDate: u.deadlineDate,
-        updatedBy: uid,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, 'deadlines');
-    }
-  }
+  const rawChanges = Array.isArray(d.changes) ? d.changes : [];
+  const changes: ProposalAssignmentChange[] = rawChanges
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((ch) => ({
+      taskId: String(ch.taskId ?? ''),
+      taskTitle: String(ch.taskTitle ?? ch.taskId ?? 'Assignment'),
+      courseId: String(ch.courseId ?? ''),
+      courseCode: String(ch.courseCode ?? ch.courseId ?? ''),
+      courseName: String(ch.courseName ?? ch.courseCode ?? ''),
+      taskType: normalizeTaskType(ch.taskType),
+      facultyId: String(ch.facultyId ?? 'UNASSIGNED'),
+      facultyName: String(ch.facultyName ?? ch.facultyId ?? 'Faculty'),
+      affectedStudentCount: Math.max(0, Math.round(Number(ch.affectedStudentCount ?? 0))),
+      affectedGroups: [],
+      originalDate: String(ch.originalDate ?? ''),
+      proposedDate: String(ch.proposedDate ?? ''),
+      originalWeek: Math.max(0, Math.round(Number(ch.originalWeek ?? 0))),
+      proposedWeek: Math.max(0, Math.round(Number(ch.proposedWeek ?? 0))),
+      offsetDays: Math.round(Number(ch.offsetDays ?? 0)),
+      reason: String(ch.reason ?? ''),
+      constraintsChecked: [],
+      stepNumbers: [],
+    }));
 
-  const moveLabel = updates
-    .slice(0, 6)
-    .map((u) => `${u.assignmentId}→${u.deadlineDate}`)
-    .join(', ');
-  const baseSummary = `Approved ${updates.length} shift${updates.length === 1 ? '' : 's'} (${moveLabel}${updates.length > 6 ? ', …' : ''}). Peak ${proposal.beforeMetrics.peakWeeklyLoad.toFixed(1)}h → ${proposal.afterMetrics.peakWeeklyLoad.toFixed(1)}h.`;
-  const summary = (
-    customNote && customNote.trim().length > 0
-      ? `${baseSummary} Note: ${customNote.trim()}`
-      : baseSummary
-  ).slice(0, 600);
+  const rawAffected =
+    d.affected && typeof d.affected === 'object' ? (d.affected as Record<string, unknown>) : {};
+  const subjectsSummary = String(rawAffected.subjectsSummary ?? '');
+  const facultySummary = String(rawAffected.facultySummary ?? '');
+  const studentGroupsSummary = String(rawAffected.studentGroupsSummary ?? '');
 
-  const proposalId = `PROP_${Date.now()}_${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
-  const auditRef = doc(db, 'optimization_proposals', proposalId);
+  const subjects =
+    subjectsSummary.trim().length > 0
+      ? subjectsSummary
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((item) => {
+            const [code, ...rest] = item.split(' — ');
+            return { code: code.trim(), name: rest.join(' — ').trim() || code.trim() };
+          })
+      : Array.from(new Map(changes.map((c) => [c.courseCode, { code: c.courseCode, name: c.courseName }])).values());
 
-  try {
-    await setDoc(auditRef, {
-      approvedByUid: uid,
-      moveCount: Math.max(1, Math.min(50, updates.length)),
-      beforePeakHours: proposal.beforeMetrics.peakWeeklyLoad,
-      afterPeakHours: proposal.afterMetrics.peakWeeklyLoad,
-      beforeStudentWeeksOver: Math.round(proposal.beforeMetrics.studentWeeksOverCap),
-      afterStudentWeeksOver: Math.round(proposal.afterMetrics.studentWeeksOverCap),
-      summary,
-      status: 'approved',
-      createdAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `optimization_proposals/${proposalId}`);
-  }
+  const faculty =
+    facultySummary.trim().length > 0
+      ? facultySummary
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((name, idx) => ({ id: `FAC_${idx}`, name }))
+      : Array.from(new Map(changes.map((c) => [c.facultyId, { id: c.facultyId, name: c.facultyName }])).values());
+
+  const studentGroups =
+    studentGroupsSummary.trim().length > 0
+      ? studentGroupsSummary
+          .split('|')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+
+  const createdByUid = String(d.createdByUid ?? d.approvedByUid ?? '');
+  const createdByName = String(d.createdByName ?? (d.approvedByUid ? 'HOD Coordinator (Legacy)' : 'HOD Coordinator'));
+  const reviewedByUid = String(d.reviewedByUid ?? (rawStatus === 'approved' ? d.approvedByUid ?? '' : ''));
+  const reviewedByName = String(d.reviewedByName ?? (rawStatus === 'approved' ? 'HOD Coordinator (Legacy)' : ''));
+  const decisionNote = typeof d.decisionNote === 'string' && d.decisionNote.trim().length > 0
+    ? d.decisionNote.trim()
+    : undefined;
 
   return {
-    id: proposalId,
-    approvedByUid: uid,
-    moveCount: updates.length,
-    beforePeakHours: proposal.beforeMetrics.peakWeeklyLoad,
-    afterPeakHours: proposal.afterMetrics.peakWeeklyLoad,
-    beforeStudentWeeksOver: Math.round(proposal.beforeMetrics.studentWeeksOverCap),
-    afterStudentWeeksOver: Math.round(proposal.afterMetrics.studentWeeksOverCap),
-    summary,
-    status: 'approved',
-    createdAtIso: new Date().toISOString(),
+    id,
+    mode: 'live',
+    isSimulated: false,
+    status,
+    createdAtIso: timestampToIso(d.createdAt),
+    createdByUid,
+    createdByName,
+    scheduleFingerprint: String(d.scheduleFingerprint ?? ''),
+    moveCount: Math.max(0, Math.round(Number(d.moveCount ?? changes.length))),
+    stepCount: Math.max(0, Math.round(Number(d.stepCount ?? changes.length))),
+    beforePeakHours,
+    afterPeakHours,
+    peakReductionHours: Math.max(0, Math.round((beforePeakHours - afterPeakHours) * 100) / 100),
+    peakReductionPercent,
+    beforeStudentWeeksOver: Math.max(0, Math.round(Number(d.beforeStudentWeeksOver ?? 0))),
+    afterStudentWeeksOver: Math.max(0, Math.round(Number(d.afterStudentWeeksOver ?? 0))),
+    beforeStudentsOverUnique: 0,
+    afterStudentsOverUnique: 0,
+    beforeTotalExcessHours: Math.max(0, Number(d.beforeTotalExcessHours ?? 0)),
+    afterTotalExcessHours: Math.max(0, Number(d.afterTotalExcessHours ?? 0)),
+    summary: String(d.summary ?? ''),
+    changes,
+    affected: {
+      subjects,
+      faculty,
+      studentGroups,
+      totalAffectedStudents: Math.max(0, Math.round(Number(rawAffected.totalAffectedStudents ?? 0))),
+    },
+    weekDeltas: [],
+    improvedWeeks: parseWeekListSummary(d.improvedWeeksSummary),
+    increasedWeeks: parseWeekListSummary(d.increasedWeeksSummary),
+    ...(reviewedByUid ? { reviewedByUid } : {}),
+    ...(reviewedByName ? { reviewedByName } : {}),
+    ...(d.reviewedAt ? { reviewedAtIso: timestampToIso(d.reviewedAt) } : rawStatus === 'approved' ? { reviewedAtIso: timestampToIso(d.createdAt) } : {}),
+    ...(decisionNote ? { decisionNote } : {}),
   };
+}
+
+/**
+ * Persists a newly generated Flatten Peaks proposal in Firestore with status PENDING_APPROVAL.
+ * Never modifies any document in `deadlines` or `assignments`.
+ */
+export async function createLiveOptimizationProposal(
+  uid: string,
+  displayName: string,
+  proposal: OptimizationProposalRecord,
+): Promise<void> {
+  const safeChanges = proposal.changes.slice(0, 12).map((ch) => ({
+    taskId: ch.taskId.slice(0, 40),
+    taskTitle: (ch.taskTitle || ch.taskId).slice(0, 160),
+    courseId: ch.courseId.slice(0, 40),
+    courseCode: (ch.courseCode || ch.courseId).slice(0, 40),
+    courseName: (ch.courseName || ch.courseCode || ch.courseId).slice(0, 160),
+    taskType: ch.taskType,
+    facultyId: (ch.facultyId || 'UNASSIGNED').slice(0, 64),
+    facultyName: (ch.facultyName || 'Faculty').slice(0, 120),
+    affectedStudentCount: Math.max(0, Math.min(50000, Math.round(ch.affectedStudentCount))),
+    originalDate: ch.originalDate,
+    proposedDate: ch.proposedDate,
+    originalWeek: Math.max(0, Math.min(52, Math.round(ch.originalWeek))),
+    proposedWeek: Math.max(0, Math.min(52, Math.round(ch.proposedWeek))),
+    offsetDays: Math.max(-60, Math.min(60, Math.round(ch.offsetDays))),
+    reason: (ch.reason || 'Shifted to reduce overload.').slice(0, 320),
+  }));
+
+  if (safeChanges.length === 0) {
+    throw new Error('Cannot save a proposal with zero assignment changes.');
+  }
+
+  const subjectsSummary = proposal.affected.subjects
+    .map((s) => `${s.code} — ${s.name}`)
+    .join(', ')
+    .slice(0, 400);
+  const facultySummary = proposal.affected.faculty
+    .map((f) => f.name)
+    .join(', ')
+    .slice(0, 400);
+  const studentGroupsSummary = proposal.affected.studentGroups.join(' | ').slice(0, 500);
+  const improvedWeeksSummary = proposal.improvedWeeks.map((w) => `W${w}`).join(', ').slice(0, 160);
+  const increasedWeeksSummary = proposal.increasedWeeks.map((w) => `W${w}`).join(', ').slice(0, 160);
+
+  const ref = doc(db, 'optimization_proposals', proposal.id);
+  try {
+    await setDoc(ref, {
+      proposalId: proposal.id,
+      status: 'PENDING_APPROVAL',
+      createdByUid: uid,
+      createdByName: (displayName || 'HOD Coordinator').trim().slice(0, 120) || 'HOD Coordinator',
+      scheduleFingerprint: proposal.scheduleFingerprint.slice(0, 64),
+      moveCount: safeChanges.length,
+      stepCount: Math.max(1, Math.min(50, Math.round(proposal.stepCount || safeChanges.length))),
+      beforePeakHours: Math.max(0, Math.min(168, proposal.beforePeakHours)),
+      afterPeakHours: Math.max(0, Math.min(168, proposal.afterPeakHours)),
+      peakReductionPercent: Math.max(0, Math.min(100, proposal.peakReductionPercent)),
+      beforeStudentWeeksOver: Math.max(0, Math.round(proposal.beforeStudentWeeksOver)),
+      afterStudentWeeksOver: Math.max(0, Math.round(proposal.afterStudentWeeksOver)),
+      beforeTotalExcessHours: Math.max(0, proposal.beforeTotalExcessHours),
+      afterTotalExcessHours: Math.max(0, proposal.afterTotalExcessHours),
+      summary: (proposal.summary || 'Pending HOD approval.').slice(0, 600),
+      affected: {
+        subjectsSummary,
+        facultySummary,
+        studentGroupsSummary,
+        totalAffectedStudents: Math.max(
+          0,
+          Math.min(50000, Math.round(proposal.affected.totalAffectedStudents)),
+        ),
+      },
+      improvedWeeksSummary,
+      increasedWeeksSummary,
+      changes: safeChanges,
+      reviewedByUid: '',
+      reviewedByName: '',
+      decisionNote: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `optimization_proposals/${proposal.id}`);
+  }
+}
+
+/**
+ * Atomic HOD-only approval of a PENDING_APPROVAL proposal using a single Firestore transaction.
+ * 1. Verifies proposal exists and is strictly in PENDING_APPROVAL (prevents duplicate approval).
+ * 2. Verifies every affected deadline still matches its expected originalDate (detects concurrent edits / stale schedule).
+ * 3. Updates all affected deadlines/DL_<id> AND transitions proposal status -> APPROVED together.
+ * All writes commit atomically or none commit (zero partial updates).
+ */
+export async function approveLiveOptimizationProposalAtomic(
+  uid: string,
+  displayName: string,
+  proposal: OptimizationProposalRecord,
+  note?: string,
+): Promise<void> {
+  if (proposal.changes.length === 0) {
+    throw new Error('Proposal contains no deadline changes to apply.');
+  }
+  if (proposal.changes.length > 12) {
+    throw new Error('Proposal exceeds the maximum 12-change atomic transaction limit.');
+  }
+
+  const cleanName = (displayName || 'HOD Coordinator').trim().slice(0, 120) || 'HOD Coordinator';
+  const cleanNote = (note ?? '').trim().slice(0, MAX_DECISION_NOTE_LENGTH);
+  const propRef = doc(db, 'optimization_proposals', proposal.id);
+
+  try {
+    await runTransaction(db, async (tx) => {
+      // Phase 1: Perform ALL transaction reads before any write
+      const propSnap = await tx.get(propRef);
+      if (!propSnap.exists()) {
+        throw new Error(
+          `Proposal ${proposal.id} was not found in Firestore. Re-run Flatten Peaks to save a fresh pending proposal.`,
+        );
+      }
+      const propData = propSnap.data();
+      if (propData.status === 'APPROVED' || propData.status === 'approved') {
+        throw new Error(`Proposal ${proposal.id} has already been approved and cannot be applied twice.`);
+      }
+      if (propData.status === 'REJECTED') {
+        throw new Error(`Proposal ${proposal.id} was already rejected and cannot be approved.`);
+      }
+      if (propData.status !== 'PENDING_APPROVAL') {
+        throw new Error(`Proposal ${proposal.id} is not in PENDING_APPROVAL state.`);
+      }
+
+      const deadlineRefs = proposal.changes.map((ch) => ({
+        ch,
+        ref: doc(db, 'deadlines', `DL_${ch.taskId}`),
+      }));
+
+      for (const item of deadlineRefs) {
+        const dlSnap = await tx.get(item.ref);
+        if (!dlSnap.exists()) {
+          throw new Error(
+            `Stale proposal: deadline for ${item.ch.taskId} no longer exists in Firestore. Re-run Flatten Peaks.`,
+          );
+        }
+        const currentDate = String(dlSnap.data().deadlineDate ?? '');
+        if (currentDate !== item.ch.originalDate) {
+          throw new Error(
+            `Stale proposal: ${item.ch.taskId} deadline changed in Firestore (${item.ch.originalDate} → ${currentDate}). Re-run Flatten Peaks.`,
+          );
+        }
+      }
+
+      // Phase 2: Stage ALL atomic writes (max 12 deadline updates + 1 proposal transition = 13 writes)
+      for (const item of deadlineRefs) {
+        tx.update(item.ref, {
+          deadlineDate: item.ch.proposedDate,
+          updatedBy: uid,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      tx.update(propRef, {
+        status: 'APPROVED',
+        reviewedByUid: uid,
+        reviewedByName: cleanName,
+        decisionNote: cleanNote,
+        reviewedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (error) {
+    if (error instanceof Error && (error.message.includes('Proposal ') || error.message.includes('Stale proposal'))) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, `optimization_proposals/${proposal.id}`);
+  }
+}
+
+/**
+ * Atomic HOD-only rejection of a PENDING_APPROVAL proposal.
+ * Leaves all active `deadlines` documents completely untouched.
+ */
+export async function rejectLiveOptimizationProposal(
+  uid: string,
+  displayName: string,
+  proposalId: string,
+  reason?: string,
+): Promise<void> {
+  const cleanName = (displayName || 'HOD Coordinator').trim().slice(0, 120) || 'HOD Coordinator';
+  const cleanReason = (reason ?? '').trim().slice(0, MAX_DECISION_NOTE_LENGTH);
+  const propRef = doc(db, 'optimization_proposals', proposalId);
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const propSnap = await tx.get(propRef);
+      if (!propSnap.exists()) {
+        throw new Error(`Proposal ${proposalId} was not found in Firestore.`);
+      }
+      const status = propSnap.data().status;
+      if (status !== 'PENDING_APPROVAL') {
+        throw new Error(
+          `Proposal ${proposalId} is already ${String(status)} and cannot be rejected.`,
+        );
+      }
+
+      tx.update(propRef, {
+        status: 'REJECTED',
+        reviewedByUid: uid,
+        reviewedByName: cleanName,
+        decisionNote: cleanReason,
+        reviewedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('Proposal ')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, `optimization_proposals/${proposalId}`);
+  }
 }
