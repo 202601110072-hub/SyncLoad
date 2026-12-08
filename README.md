@@ -7,12 +7,12 @@
 > **Intelligent Academic Workload Optimization Platform**  
 > **Detect. Analyze. Balance.**
 
-[![Live App](https://img.shields.io/badge/Live%20App-Netlify-20C4E8?style=flat-square&logo=netlify&logoColor=101B35)](https://syncload05.netlify.app)
+[![Live App](https://syncload-05.vercel.app/)
 [![GitHub Repo](https://img.shields.io/badge/GitHub-SyncLoad-101B35?style=flat-square&logo=github)](https://github.com/202601110072-hub/SyncLoad)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict%20Mode-3178c6?style=flat-square&logo=typescript&logoColor=white)](#technology-stack)
 [![Unit Tests](https://img.shields.io/badge/Vitest-59%20Passed-18B6A4?style=flat-square&logo=vitest&logoColor=white)](#testing--verification-status)
 
-- **Live Application:** [https://syncload05.netlify.app](https://syncload05.netlify.app)
+- **Live Application:** [https://syncload05.netlify.app](https://syncload-05.vercel.app/)
 - **GitHub Repository:** [https://github.com/202601110072-hub/SyncLoad](https://github.com/202601110072-hub/SyncLoad)
 - **Domain:** Higher Education Academic Operations
 
@@ -112,7 +112,7 @@ Core capabilities across both modes:
 
 ## Demo Walkthrough
 
-Open [https://syncload05.netlify.app](https://syncload05.netlify.app) (or `http://localhost:3000` locally) and click **Guided Demo** in the top bar. The walkthrough automatically runs in **Simulation Mode** so the live database is never altered.
+Open [https://syncload05.netlify.app](https://syncload-05.vercel.app/) (or `http://localhost:3000` locally) and click **Guided Demo** in the top bar. The walkthrough automatically runs in **Simulation Mode** so the live database is never altered.
 
 | Step | View | What to Observe |
 | :---: | :--- | :--- |
@@ -380,7 +380,7 @@ npm run build
 
 SyncLoad builds to a static Single Page Application in `dist/`:
 
-- **Live Netlify Site:** [https://syncload05.netlify.app](https://syncload05.netlify.app)
+- **Live Netlify Site:** [https://syncload05.netlify.app](https://syncload-05.vercel.app/)
 - **Build Command:** `npm run build` · **Publish Directory:** `dist`
 
 ### Updating the GitHub Repository "About" Section (Manual Step)
